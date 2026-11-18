@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+output/
+bin/
+.env
+.env.*
+!.env.example
+*.mp4
+.DS_Store

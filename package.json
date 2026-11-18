@@ -1,0 +1,27 @@
+{
+  "name": "picco",
+  "version": "0.1.0",
+  "description": "Find viral moments in Twitch VODs from chat activity peaks and cut them into clips",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "picco": "tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^3.2.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  }
+}

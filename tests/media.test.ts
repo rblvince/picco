@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } from '../src/infra/media.ts'
+
+const clip = { start: 62.5, end: 100, peakAt: 80, score: 4 }
+
+describe('formatTimestamp', () => {
+  it.each([
+    [0, '00:00:00.000'],
+    [62.5, '00:01:02.500'],
+    [3723.25, '01:02:03.250'],
+  ])('formats %d as %s', (seconds, expected) => {
+    expect(formatTimestamp(seconds)).toBe(expected)
+  })
+
+  it('rejects negative or non-finite values', () => {
+    expect(() => formatTimestamp(-1)).toThrow()
+    expect(() => formatTimestamp(Number.NaN)).toThrow()
+  })
+})
+
+describe('ytDlpSectionArgs', () => {
+  it('downloads only the clip section of the VOD', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4')
+
+    expect(args).toContain('--download-sections')
+    expect(args[args.indexOf('--download-sections') + 1]).toBe('*00:01:02.500-00:01:40.000')
+    expect(args).toContain('--force-keyframes-at-cuts')
+    expect(args.at(-1)).toBe('https://www.twitch.tv/videos/2001234567')
+    expect(args[args.indexOf('-o') + 1]).toBe('/out/clip-1.mp4')
+  })
+
+  it('ends option parsing before the URL', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4')
+
+    expect(args.at(-2)).toBe('--')
+  })
+})
+
+describe('ffmpegCutArgs', () => {
+  it('re-encodes the exact clip range from a local file', () => {
+    const args = ffmpegCutArgs('/in/vod.mp4', clip, '/out/clip-1.mp4')
+
+    expect(args.slice(0, 6)).toEqual(['-hide_banner', '-y', '-ss', '62.500', '-i', '/in/vod.mp4'])
+    expect(args[args.indexOf('-t') + 1]).toBe('37.500')
+    expect(args).toContain('libx264')
+    expect(args.at(-1)).toBe('/out/clip-1.mp4')
+  })
+})
+
+describe('chatDownloadArgs', () => {
+  it('asks TwitchDownloaderCLI for a JSON chat export', () => {
+    expect(chatDownloadArgs('2001234567', '/out/chat.json')).toEqual([
+      'chatdownload',
+      '--id',
+      '2001234567',
+      '--output',
+      '/out/chat.json',
+      '--collision',
+      'Overwrite',
+    ])
+  })
+})

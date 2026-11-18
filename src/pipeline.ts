@@ -6,6 +6,7 @@ import type { ChatLog, Clip } from './core/types.ts'
 import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } from './infra/media.ts'
 import type { CommandRunner } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
+import { verticalArgs, type Layout } from './infra/vertical.ts'
 
 export interface Binaries {
   readonly ytDlp: string
@@ -24,6 +25,8 @@ export interface PipelineConfig {
   readonly maxClips: number
   readonly cut: boolean
   readonly bins: Binaries
+  /** Vertical 9:16 layout for the final clip; absent or null keeps the horizontal cut. */
+  readonly layout?: Layout | null
 }
 
 export interface PipelineDeps {
@@ -33,7 +36,10 @@ export interface PipelineDeps {
 
 export interface ClipResult extends Clip {
   readonly rank: number
+  /** Final clip ready to publish (vertical when a layout is set). */
   readonly file: string | null
+  /** Horizontal cut the final clip was rendered from; kept for re-rendering. */
+  readonly sourceFile: string | null
 }
 
 export interface PipelineResult {
@@ -74,17 +80,34 @@ async function cutClip(config: PipelineConfig, deps: PipelineDeps, clip: Clip, f
   await deps.run(config.bins.ytDlp, ytDlpSectionArgs(parseVodId(config.vodId ?? ''), clip, file))
 }
 
+async function produceClip(
+  config: PipelineConfig,
+  deps: PipelineDeps,
+  clip: Clip,
+  rank: number,
+  total: number,
+): Promise<ClipResult> {
+  if (!config.cut) return { ...clip, rank, file: null, sourceFile: null }
+
+  const name = `clip-${String(rank).padStart(2, '0')}`
+  const layout = config.layout ?? null
+  const file = join(config.outDir, `${name}.mp4`)
+  const sourceFile = layout ? join(config.outDir, `${name}.source.mp4`) : file
+
+  deps.log(`Cutting clip ${rank}/${total} (${formatTimestamp(clip.start)} → ${formatTimestamp(clip.end)})…`)
+  await cutClip(config, deps, clip, sourceFile)
+  if (layout) {
+    deps.log(`Rendering clip ${rank}/${total} as 9:16 (${layout.kind})…`)
+    await deps.run(config.bins.ffmpeg, verticalArgs(sourceFile, layout, file))
+  }
+  return { ...clip, rank, file, sourceFile }
+}
+
 async function cutAll(config: PipelineConfig, deps: PipelineDeps, clips: readonly Clip[]): Promise<ClipResult[]> {
   const results: ClipResult[] = []
   // Sequential on purpose: parallel HLS downloads get throttled and ffmpeg is already multi-threaded.
   for (const [index, clip] of clips.entries()) {
-    const rank = index + 1
-    const file = config.cut ? join(config.outDir, `clip-${String(rank).padStart(2, '0')}.mp4`) : null
-    if (file) {
-      deps.log(`Cutting clip ${rank}/${clips.length} (${formatTimestamp(clip.start)} → ${formatTimestamp(clip.end)})…`)
-      await cutClip(config, deps, clip, file)
-    }
-    results.push({ ...clip, rank, file })
+    results.push(await produceClip(config, deps, clip, index + 1, clips.length))
   }
   return results
 }
@@ -113,6 +136,7 @@ export async function runPipeline(config: PipelineConfig, deps: PipelineDeps): P
         source: { vodId: config.vodId ?? null, videoFile: config.videoFile ?? null },
         streamer: result.streamer,
         durationSeconds: result.durationSeconds,
+        layout: config.layout ?? null,
         bucketSeconds: analysis.bucketSeconds,
         buckets: analysis.buckets,
         peaks: analysis.peaks,

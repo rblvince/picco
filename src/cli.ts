@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { formatTimestamp } from './infra/media.ts'
 import { runCommand } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
+import { parseLayout } from './infra/vertical.ts'
 import { runPipeline, type Binaries, type PipelineResult } from './pipeline.ts'
 
 const USAGE = `Picco — finds viral moments in Twitch VODs from chat peaks and cuts them into clips.
@@ -18,6 +19,8 @@ Options:
   --video <file>     Cut from a local video file with ffmpeg instead of downloading sections
   --top <n>          Maximum number of clips (default 5)
   --out <dir>        Output folder (default output/<vod-id or chat file name>)
+  --layout <kind>    9:16 vertical layout: blur (default), crop, facecam or none (keep 16:9)
+  --facecam <x,y,w,h> Facecam region as frame fractions, e.g. 0.7,0.05,0.25,0.3 (implies facecam)
   --analyze-only     Detect peaks and write analysis.json without cutting clips
   -h, --help         Show this help
 
@@ -67,6 +70,8 @@ async function main(): Promise<void> {
       video: { type: 'string' },
       top: { type: 'string' },
       out: { type: 'string' },
+      layout: { type: 'string' },
+      facecam: { type: 'string' },
       'analyze-only': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -80,6 +85,7 @@ async function main(): Promise<void> {
   const vodId = positionals[0] ? parseVodId(positionals[0]) : undefined
   const chatFile = values.chat ? resolve(values.chat) : undefined
   const videoFile = values.video ? resolve(values.video) : undefined
+  const layout = parseLayout(values.layout, values.facecam)
   const runName = vodId ?? basename(chatFile ?? 'run', extname(chatFile ?? ''))
 
   const result = await runPipeline(
@@ -91,6 +97,7 @@ async function main(): Promise<void> {
       maxClips: parseTop(values.top),
       cut: !values['analyze-only'],
       bins: binaries(),
+      layout,
     },
     { run: runCommand, log: write },
   )

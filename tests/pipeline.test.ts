@@ -117,4 +117,47 @@ describe('runPipeline', () => {
       /video/,
     )
   })
+
+  describe('vertical layout', () => {
+    it('keeps the horizontal source and renders the final 9:16 clip from it', async () => {
+      const chatFile = join(dir, 'my-chat.json')
+      await writeFile(chatFile, JSON.stringify(toChatExport(2400)))
+
+      const result = await runPipeline(
+        { chatFile, videoFile: '/videos/vod.mp4', outDir: dir, maxClips: 1, cut: true, bins, layout: { kind: 'blur' } },
+        deps,
+      )
+
+      const [cut, render] = calls
+      expect(calls).toHaveLength(2)
+      expect(cut?.args.at(-1)).toMatch(/clip-01\.source\.mp4$/)
+      expect(render?.args).toContain('-filter_complex')
+      expect(render?.args[render.args.indexOf('-i') + 1]).toMatch(/clip-01\.source\.mp4$/)
+      expect(render?.args.at(-1)).toMatch(/clip-01\.mp4$/)
+      expect(result.clips[0]?.file).toMatch(/clip-01\.mp4$/)
+      expect(result.clips[0]?.sourceFile).toMatch(/clip-01\.source\.mp4$/)
+    })
+
+    it('renders vertical clips from Twitch sections too', async () => {
+      await runPipeline(
+        { vodId: '2001234567', outDir: dir, maxClips: 5, cut: true, bins, layout: { kind: 'crop' } },
+        deps,
+      )
+
+      expect(calls.map((c) => c.cmd)).toEqual(['TwitchDownloaderCLI', 'yt-dlp', 'ffmpeg', 'yt-dlp', 'ffmpeg'])
+    })
+
+    it('records the layout in analysis.json', async () => {
+      const chatFile = join(dir, 'my-chat.json')
+      await writeFile(chatFile, JSON.stringify(toChatExport(2400)))
+
+      await runPipeline(
+        { chatFile, videoFile: '/v.mp4', outDir: dir, maxClips: 1, cut: true, bins, layout: { kind: 'blur' } },
+        deps,
+      )
+
+      const saved = JSON.parse(await readFile(join(dir, 'analysis.json'), 'utf8'))
+      expect(saved.layout).toEqual({ kind: 'blur' })
+    })
+  })
 })

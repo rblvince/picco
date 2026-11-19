@@ -85,13 +85,23 @@ export function verticalFilter(layout: Layout): string {
   }
 }
 
-/** ffmpeg args that render a horizontal clip into a 1080x1920 vertical one. */
-export function verticalArgs(inputPath: string, layout: Layout, outputPath: string): string[] {
+/** A sub-range of the input, in seconds from its start. */
+export interface Trim {
+  readonly offset: number
+  readonly duration: number
+}
+
+const trimInput = (inputPath: string, trim: Trim | undefined): string[] =>
+  trim
+    ? ['-ss', trim.offset.toFixed(3), '-i', inputPath, '-t', trim.duration.toFixed(3)]
+    : ['-i', inputPath]
+
+/** ffmpeg args that render a horizontal clip (optionally trimmed) into a 1080x1920 vertical one. */
+export function verticalArgs(inputPath: string, layout: Layout, outputPath: string, trim?: Trim): string[] {
   return [
     '-hide_banner',
     '-y',
-    '-i',
-    inputPath,
+    ...trimInput(inputPath, trim),
     '-filter_complex',
     verticalFilter(layout),
     '-map',

@@ -36,3 +36,25 @@ export function syntheticChat(spec: SyntheticChatSpec): ChatMessage[] {
 
   return [...background, ...bursts].sort((a, b) => a.offsetSeconds - b.offsetSeconds)
 }
+
+/** A TwitchDownloaderCLI-shaped export of a synthetic chat with two clear peaks. */
+export function toChatExport(durationSeconds: number): unknown {
+  const messages = syntheticChat({
+    durationSeconds,
+    baselinePerSecond: 1,
+    bursts: [
+      { at: 600, seconds: 15, perSecond: 8 },
+      { at: 1500, seconds: 15, perSecond: 10 },
+    ],
+  })
+  return {
+    streamer: { name: 'TestStreamer', id: 1 },
+    video: { id: '2001234567', length: durationSeconds },
+    comments: messages.map((m, i) => ({
+      _id: `c${i}`,
+      content_offset_seconds: m.offsetSeconds,
+      commenter: { _id: m.userId },
+      message: { body: m.text },
+    })),
+  }
+}

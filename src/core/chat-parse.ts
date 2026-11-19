@@ -12,7 +12,7 @@ const exportSchema = z.object({
 })
 
 const commentSchema = z.object({
-  content_offset_seconds: z.number().finite().nonnegative(),
+  content_offset_seconds: z.number().nonnegative(),
   commenter: z.object({ _id: z.union([z.string(), z.number()]) }),
   message: z.object({ body: z.string() }),
 })

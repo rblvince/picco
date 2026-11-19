@@ -7,3 +7,4 @@ bin/
 !.env.example
 *.mp4
 .DS_Store
+dist/

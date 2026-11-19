@@ -81,3 +81,12 @@ describe('verticalArgs', () => {
     expect(args.at(-1)).toBe('/out/clip.mp4')
   })
 })
+
+describe('verticalArgs with a trim', () => {
+  it('seeks before the input and limits the duration', () => {
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', { offset: 4.5, duration: 30 })
+
+    expect(args.slice(2, 8)).toEqual(['-ss', '4.500', '-i', 'in.mp4', '-t', '30.000'])
+    expect(args.at(-1)).toBe('out.mp4')
+  })
+})

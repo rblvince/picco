@@ -1,0 +1,130 @@
+import { resolve } from 'node:path'
+import express, { type ErrorRequestHandler, type Express, type RequestHandler, type Response } from 'express'
+import { ZodError } from 'zod'
+import { parseVodId } from '../infra/twitch.ts'
+import { HttpError } from './errors.ts'
+import type { JobManager } from './jobs.ts'
+import type { RenderRequest } from './render.ts'
+import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
+import { newRunSchema, rankSchema, renderBodySchema, reviewBodySchema } from './schemas.ts'
+
+const BODY_LIMIT = '16kb'
+const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+export interface AppDeps {
+  readonly outputRoot: string
+  readonly jobs: JobManager
+  readonly render: (runId: string, rank: number, request: RenderRequest) => Promise<unknown>
+  /** Built web app to serve; omitted in development (Vite serves it). */
+  readonly staticDir?: string
+  readonly logError?: (error: unknown) => void
+}
+
+const ok = (res: Response, data: unknown, status = 200): void => {
+  res.status(status).json({ success: true, data, error: null })
+}
+
+const fail = (res: Response, status: number, error: string): void => {
+  res.status(status).json({ success: false, data: null, error })
+}
+
+/** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
+const localhostOnly: RequestHandler = (req, res, next) => {
+  if (ALLOWED_HOSTS.has(req.hostname)) return next()
+  fail(res, 403, 'Picco only answers on localhost')
+}
+
+/** HTML forms cannot send application/json cross-origin without a CORS preflight, which we never grant. */
+const jsonWritesOnly: RequestHandler = (req, res, next) => {
+  if (!WRITE_METHODS.has(req.method) || req.is('application/json')) return next()
+  fail(res, 415, 'Send a JSON body (Content-Type: application/json)')
+}
+
+function parseVod(input: string): string {
+  try {
+    return parseVodId(input)
+  } catch (error: unknown) {
+    throw new HttpError(400, error instanceof Error ? error.message : 'Invalid Twitch VOD')
+  }
+}
+
+const statusOf = (error: unknown): number | null => {
+  if (typeof error !== 'object' || error === null || !('status' in error)) return null
+  const { status } = error as { status: unknown }
+  return typeof status === 'number' && status >= 400 && status < 500 ? status : null
+}
+
+function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
+  return (error: unknown, _req, res, _next) => {
+    if (error instanceof HttpError) {
+      if (error.status >= 500) logError(error)
+      return fail(res, error.status, error.message)
+    }
+    if (error instanceof ZodError) return fail(res, 400, error.issues[0]?.message ?? 'Invalid request')
+    const clientStatus = statusOf(error)
+    if (clientStatus !== null) return fail(res, clientStatus, 'Invalid request body')
+    logError(error)
+    fail(res, 500, error instanceof Error ? error.message : 'Internal server error')
+  }
+}
+
+function apiRouter(deps: AppDeps, root: string): express.Router {
+  const api = express.Router()
+
+  api.get('/runs', async (_req, res) => ok(res, await listRuns(root)))
+  api.get('/runs/:id', async (req, res) => ok(res, await getRun(root, req.params.id)))
+
+  api.patch('/runs/:id/clips/:rank', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    const { status } = reviewBodySchema.parse(req.body)
+    ok(res, await updateClipEdit(root, req.params.id, rank, { status }))
+  })
+
+  api.post('/runs/:id/clips/:rank/render', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    const body = renderBodySchema.parse(req.body)
+    ok(res, await deps.render(req.params.id, rank, body))
+  })
+
+  api.get('/runs/:id/media/:file', async (req, res, next) => {
+    const path = await mediaPath(root, req.params.id, req.params.file)
+    res.sendFile(path, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-cache' } }, (error) => {
+      if (error && !res.headersSent) next(error)
+    })
+  })
+
+  api.post('/jobs', (req, res) => {
+    const body = newRunSchema.parse(req.body)
+    ok(res, deps.jobs.start({ vodId: parseVod(body.vod), maxClips: body.top, layout: body.layout }), 202)
+  })
+  api.get('/jobs', (_req, res) => ok(res, deps.jobs.list()))
+  api.get('/jobs/:id', (req, res) => {
+    const job = deps.jobs.get(req.params.id)
+    if (!job) throw new HttpError(404, `Job ${req.params.id} not found`)
+    ok(res, job)
+  })
+
+  api.use((_req, res) => fail(res, 404, 'Unknown API route'))
+  return api
+}
+
+export function createApp(deps: AppDeps): Express {
+  const root = resolve(deps.outputRoot)
+  const logError = deps.logError ?? ((error: unknown) => process.stderr.write(`[picco] ${String(error)}\n`))
+  const app = express()
+  app.disable('x-powered-by')
+  app.use(localhostOnly)
+  app.use(jsonWritesOnly)
+  app.use(express.json({ limit: BODY_LIMIT }))
+  app.use('/api', apiRouter(deps, root))
+
+  if (deps.staticDir) {
+    const staticDir = resolve(deps.staticDir)
+    app.use(express.static(staticDir))
+    app.get('/{*path}', (_req, res) => res.sendFile('index.html', { root: staticDir }))
+  }
+
+  app.use(errorHandler(logError))
+  return app
+}

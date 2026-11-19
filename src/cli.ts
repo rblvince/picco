@@ -1,12 +1,12 @@
 #!/usr/bin/env -S npx tsx
-import { existsSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { binaries } from './config.ts'
 import { formatTimestamp } from './infra/media.ts'
 import { runCommand } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
 import { parseLayout } from './infra/vertical.ts'
-import { runPipeline, type Binaries, type PipelineResult } from './pipeline.ts'
+import { runPipeline, type PipelineResult } from './pipeline.ts'
 
 const USAGE = `Picco — finds viral moments in Twitch VODs from chat peaks and cuts them into clips.
 
@@ -31,15 +31,6 @@ Environment:
 const DEFAULT_TOP = 5
 const write = (line: string): void => {
   process.stdout.write(`${line}\n`)
-}
-
-function binaries(): Binaries {
-  const localTdl = resolve('bin', 'TwitchDownloaderCLI')
-  return {
-    ytDlp: process.env.PICCO_YTDLP ?? 'yt-dlp',
-    twitchDownloader: process.env.PICCO_TWITCH_DOWNLOADER ?? (existsSync(localTdl) ? localTdl : 'TwitchDownloaderCLI'),
-    ffmpeg: process.env.PICCO_FFMPEG ?? 'ffmpeg',
-  }
 }
 
 function parseTop(raw: string | undefined): number {

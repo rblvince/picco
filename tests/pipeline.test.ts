@@ -4,32 +4,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CommandResult } from '../src/infra/process.ts'
 import { runPipeline, type PipelineConfig } from '../src/pipeline.ts'
-import { syntheticChat } from './fixtures.ts'
+import { toChatExport } from './fixtures.ts'
 
 interface Call {
   readonly cmd: string
   readonly args: readonly string[]
-}
-
-function toChatExport(durationSeconds: number): unknown {
-  const messages = syntheticChat({
-    durationSeconds,
-    baselinePerSecond: 1,
-    bursts: [
-      { at: 600, seconds: 15, perSecond: 8 },
-      { at: 1500, seconds: 15, perSecond: 10 },
-    ],
-  })
-  return {
-    streamer: { name: 'TestStreamer', id: 1 },
-    video: { id: '2001234567', length: durationSeconds },
-    comments: messages.map((m, i) => ({
-      _id: `c${i}`,
-      content_offset_seconds: m.offsetSeconds,
-      commenter: { _id: m.userId },
-      message: { body: m.text },
-    })),
-  }
 }
 
 const bins = { ytDlp: 'yt-dlp', twitchDownloader: 'TwitchDownloaderCLI', ffmpeg: 'ffmpeg' }

@@ -5,8 +5,8 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts'],
-      exclude: ['src/cli.ts'],
+      include: ['src/**/*.ts', 'web/src/lib/**/*.ts'],
+      exclude: ['src/cli.ts', 'src/server/main.ts', 'web/src/lib/api.ts'],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },
   },

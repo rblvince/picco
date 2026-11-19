@@ -1,0 +1,183 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp } from '../../src/server/app.ts'
+import type { JobManager } from '../../src/server/jobs.ts'
+import { HttpError } from '../../src/server/errors.ts'
+import { makeRun } from './helpers.ts'
+
+function fakeJobs(): JobManager {
+  const job = {
+    id: 'job1',
+    runId: 'job1',
+    vodId: '2001234567',
+    status: 'running' as const,
+    logs: [],
+    error: null,
+    startedAt: '2026-11-18T10:15:00.000Z',
+    finishedAt: null,
+  }
+  return {
+    start: vi.fn(() => job),
+    get: vi.fn((id: string) => (id === 'job1' ? job : null)),
+    list: vi.fn(() => [job]),
+  }
+}
+
+describe('HTTP API', () => {
+  let root: string
+  let jobs: JobManager
+  const render = vi.fn()
+
+  const app = () => createApp({ outputRoot: root, jobs, render })
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'picco-app-'))
+    jobs = fakeJobs()
+    render.mockReset()
+    await makeRun(root, 'run1')
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('lists runs in the response envelope', async () => {
+    const res = await request(app()).get('/api/runs').expect(200)
+
+    expect(res.body).toMatchObject({ success: true, error: null })
+    expect(res.body.data.map((r: { id: string }) => r.id)).toEqual(['run1'])
+  })
+
+  it('returns one run, 404 for unknown ones and 400 for path tricks', async () => {
+    await request(app()).get('/api/runs/run1').expect(200)
+    const missing = await request(app()).get('/api/runs/nope').expect(404)
+    await request(app()).get('/api/runs/..%2F..%2Fetc').expect(400)
+
+    expect(missing.body).toEqual({ success: false, data: null, error: 'Run nope not found' })
+  })
+
+  it('records a review decision', async () => {
+    const res = await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'approved' }).expect(200)
+
+    expect(res.body.data.status).toBe('approved')
+  })
+
+  it('validates review decisions', async () => {
+    await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'published' }).expect(400)
+    await request(app()).patch('/api/runs/run1/clips/abc').send({ status: 'approved' }).expect(400)
+  })
+
+  it('requires JSON bodies on writes, so plain HTML forms cannot trigger them', async () => {
+    await request(app())
+      .patch('/api/runs/run1/clips/1')
+      .set('Content-Type', 'text/plain')
+      .send('{"status":"approved"}')
+      .expect(415)
+  })
+
+  it('passes validated render requests to the renderer', async () => {
+    render.mockResolvedValue({ rank: 1 })
+
+    await request(app())
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'facecam', cam: { x: 0.7, y: 0, width: 0.3, height: 0.3 } }, start: 10, end: 40 })
+      .expect(200)
+
+    expect(render).toHaveBeenCalledWith('run1', 1, {
+      layout: { kind: 'facecam', cam: { x: 0.7, y: 0, width: 0.3, height: 0.3 } },
+      start: 10,
+      end: 40,
+    })
+  })
+
+  it('maps layout none to a horizontal render and rejects regions outside the frame', async () => {
+    render.mockResolvedValue({ rank: 1 })
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'none' }, start: 1, end: 9 })
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9 })
+
+    await request(app())
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'facecam', cam: { x: 0.9, y: 0, width: 0.3, height: 0.3 } }, start: 1, end: 9 })
+      .expect(400)
+  })
+
+  it('starts a job from a Twitch URL', async () => {
+    const res = await request(app())
+      .post('/api/jobs')
+      .send({ vod: 'https://www.twitch.tv/videos/2001234567', top: 3, layout: { kind: 'blur' } })
+      .expect(202)
+
+    expect(jobs.start).toHaveBeenCalledWith({ vodId: '2001234567', maxClips: 3, layout: { kind: 'blur' } })
+    expect(res.body.data.id).toBe('job1')
+  })
+
+  it('rejects foreign VOD URLs and reports busy workers', async () => {
+    await request(app()).post('/api/jobs').send({ vod: 'https://evil.example.com/videos/1' }).expect(400)
+
+    vi.mocked(jobs.start).mockImplementation(() => {
+      throw new HttpError(409, 'A job is already running')
+    })
+    await request(app()).post('/api/jobs').send({ vod: '2001234567' }).expect(409)
+  })
+
+  it('reports job status', async () => {
+    await request(app()).get('/api/jobs').expect(200)
+    await request(app()).get('/api/jobs/job1').expect(200)
+    await request(app()).get('/api/jobs/zzz').expect(404)
+  })
+
+  it('streams clips with range support and refuses other files', async () => {
+    const res = await request(app()).get('/api/runs/run1/media/clip-01.mp4').set('Range', 'bytes=0-3').expect(206)
+    expect(res.headers['content-type']).toBe('video/mp4')
+
+    await request(app()).get('/api/runs/run1/media/analysis.json').expect(404)
+  })
+
+  it('only answers to localhost, blocking DNS-rebinding pages', async () => {
+    await request(app()).get('/api/runs').set('Host', 'evil.example.com').expect(403)
+    await request(app()).get('/api/runs').set('Host', '127.0.0.1:5174').expect(200)
+  })
+
+  it('answers malformed JSON with 400 and hides unexpected failures behind a logged 500', async () => {
+    const logError = vi.fn()
+    const withLog = createApp({ outputRoot: root, jobs, render, logError })
+    await request(withLog)
+      .patch('/api/runs/run1/clips/1')
+      .set('Content-Type', 'application/json')
+      .send('{"status":')
+      .expect(400)
+
+    render.mockRejectedValue(new Error('ffmpeg failed with exit code 1'))
+    const res = await request(withLog)
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'crop' }, start: 1, end: 9 })
+      .expect(500)
+
+    expect(res.body.error).toBe('ffmpeg failed with exit code 1')
+    expect(logError).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs server-side HTTP errors such as a corrupt review file', async () => {
+    const logError = vi.fn()
+    await writeFile(join(root, 'run1', 'review.json'), 'not json')
+
+    await request(createApp({ outputRoot: root, jobs, render, logError })).get('/api/runs/run1').expect(500)
+
+    expect(logError).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves the built web app with SPA fallback but keeps API 404s as JSON', async () => {
+    const staticDir = join(root, 'web')
+    await mkdir(staticDir)
+    await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Picco</title>')
+    const withStatic = createApp({ outputRoot: root, jobs, render, staticDir })
+
+    const page = await request(withStatic).get('/runs/run1').expect(200)
+    expect(page.text).toContain('<title>Picco</title>')
+    const api = await request(withStatic).get('/api/unknown').expect(404)
+    expect(api.body.success).toBe(false)
+  })
+})

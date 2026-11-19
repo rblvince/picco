@@ -52,10 +52,28 @@ Output goes to `output/<vod-id>/`: `clip-01.mp4` (vertical 1080×1920, best firs
 To find the facecam region: if the camera sits in the top-right corner taking a quarter of the
 width and a third of the height, use `--facecam 0.75,0,0.25,0.33`.
 
+## Web app
+
+```bash
+npm run app   # builds the UI and serves everything on http://localhost:5174
+```
+
+From the browser you can start an analysis from a VOD link, follow its progress, see the chat
+activity chart with the detected peaks, watch each clip, approve or reject it, and re-render it
+with a different layout, a tighter trim (within the original cut, at least 5 s) or a facecam
+region dragged directly over the source video.
+
+The server listens on `127.0.0.1` only and refuses foreign `Host` headers. Environment:
+`PICCO_PORT` (default 5174), `PICCO_OUTPUT` (default `output`), plus the binary overrides above.
+Edits live in `output/<run>/review.json`; the original horizontal cut is kept as
+`clip-NN.source.mp4` so every re-render starts from it.
+
 ## Development
 
 ```bash
-npm test          # vitest
-npm run coverage  # 80% thresholds
-npm run typecheck
+npm run dev:server  # API with reload on :5174
+npm run dev:web     # Vite on :5173, proxies /api
+npm test            # vitest
+npm run coverage    # 80% thresholds
+npm run typecheck   # server + web
 ```

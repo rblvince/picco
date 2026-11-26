@@ -109,4 +109,6 @@ and the web app's helpers.
 Written and directed by **Vincent** ([@rblvince](https://github.com/rblvince)), built with
 Claude Code as an AI pair programmer.
 
+Released under the [MIT License](LICENSE).
+
 <p align="center"><img src="docs/brand/logo.png" alt="rblvince clapperboard mark" width="32"></p>

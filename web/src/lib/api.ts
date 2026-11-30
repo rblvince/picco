@@ -1,8 +1,15 @@
 import type { Job } from '../../../src/server/jobs.ts'
+import type { PublishJob } from '../../../src/server/publisher.ts'
 import type { RunClip, RunDetail, RunSummary } from '../../../src/server/runs.ts'
 import type { Region } from './region.ts'
 
-export type { Job, RunClip, RunDetail, RunSummary }
+export type { Job, PublishJob, RunClip, RunDetail, RunSummary }
+
+export interface TikTokStatus {
+  readonly configured: boolean
+  readonly connected: boolean
+  readonly user: { readonly displayName: string; readonly avatarUrl: string | null } | null
+}
 export type ClipStatus = RunClip['status']
 export type LayoutInput =
   | { readonly kind: 'blur' }
@@ -45,6 +52,11 @@ export const api = {
   listJobs: () => request<Job[]>('/jobs'),
   getJob: (id: string) => request<Job>(`/jobs/${encodeURIComponent(id)}`),
   startJob: (body: { vod: string; top: number; layout: LayoutInput }) => request<Job>('/jobs', 'POST', body),
+  tiktokStatus: () => request<TikTokStatus>('/tiktok/status'),
+  tiktokConnect: () => request<{ url: string }>('/tiktok/connect', 'POST', {}),
+  tiktokDisconnect: () => request<TikTokStatus>('/tiktok/disconnect', 'POST', {}),
+  publish: (id: string, rank: number) => request<PublishJob>(`${run(id)}/clips/${rank}/publish`, 'POST', {}),
+  getPublish: (id: string) => request<PublishJob>(`/publish/${encodeURIComponent(id)}`),
 }
 
 export const mediaUrl = (runId: string, file: string, version: number): string =>

@@ -1,12 +1,14 @@
 import { resolve } from 'node:path'
-import express, { type ErrorRequestHandler, type Express, type RequestHandler, type Response } from 'express'
+import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express'
 import { ZodError } from 'zod'
 import { parseVodId } from '../infra/twitch.ts'
+import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
 import type { JobManager } from './jobs.ts'
 import type { RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
 import { newRunSchema, rankSchema, renderBodySchema, reviewBodySchema } from './schemas.ts'
+import { type TikTokFeature, tiktokRouter } from './tiktok-routes.ts'
 
 const BODY_LIMIT = '16kb'
 const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
@@ -19,14 +21,8 @@ export interface AppDeps {
   /** Built web app to serve; omitted in development (Vite serves it). */
   readonly staticDir?: string
   readonly logError?: (error: unknown) => void
-}
-
-const ok = (res: Response, data: unknown, status = 200): void => {
-  res.status(status).json({ success: true, data, error: null })
-}
-
-const fail = (res: Response, status: number, error: string): void => {
-  res.status(status).json({ success: false, data: null, error })
+  /** Present only when TikTok credentials are configured. */
+  readonly tiktok?: TikTokFeature
 }
 
 /** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
@@ -117,6 +113,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(localhostOnly)
   app.use(jsonWritesOnly)
   app.use(express.json({ limit: BODY_LIMIT }))
+  app.use(tiktokRouter(deps.tiktok))
   app.use('/api', apiRouter(deps, root))
 
   if (deps.staticDir) {

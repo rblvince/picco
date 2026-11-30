@@ -7,6 +7,7 @@ import { runHref } from '../lib/route.ts'
 import { useAsync } from '../lib/useAsync.ts'
 import { JobPanel } from './JobPanel.tsx'
 import { LayoutPicker } from './LayoutPicker.tsx'
+import { TikTokPanel } from './TikTokPanel.tsx'
 import { Button, ErrorNote, Panel } from './ui.tsx'
 
 const toLayout = (kind: LayoutKind): LayoutInput => (kind === 'facecam' ? { kind, cam: DEFAULT_FACECAM } : { kind })
@@ -26,12 +27,17 @@ export function Home() {
             <JobPanel key={job.id} initial={job} onFinished={runs.reload} />
           </Panel>
         )}
+        <Panel title="TikTok">
+          <TikTokPanel />
+        </Panel>
       </div>
       <Panel title="Analisi salvate">
         {runs.error && <ErrorNote>{runs.error}</ErrorNote>}
         {runs.loading && !runs.data && <p className="text-sm text-zinc-500">Caricamento…</p>}
         {runs.data?.length === 0 && (
-          <p className="text-sm text-zinc-500">Nessuna analisi ancora. Incolli il link di un VOD Twitch per iniziare.</p>
+          <p className="text-sm text-zinc-500">
+            Nessuna analisi ancora. Incolli il link di un VOD Twitch per iniziare.
+          </p>
         )}
         <ul className="divide-y divide-zinc-800">
           {runs.data?.map((run) => (

@@ -3,6 +3,7 @@ import { api, errorMessage, mediaUrl, type ClipStatus, type RunClip } from '../l
 import { formatClock } from '../lib/format.ts'
 import { LAYOUT_LABELS, STATUS_LABELS } from '../lib/labels.ts'
 import { ClipEditor } from './ClipEditor.tsx'
+import { PublishBox } from './PublishBox.tsx'
 import { Button, ErrorNote } from './ui.tsx'
 
 interface ClipCardProps {
@@ -84,6 +85,10 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
             setEditing(false)
           }}
         />
+      )}
+
+      {clip.file && clip.status === 'approved' && !editing && (
+        <PublishBox key={clip.version} runId={runId} rank={clip.rank} />
       )}
     </article>
   )

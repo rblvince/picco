@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { api, errorMessage, type Job, type LayoutInput } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
+import { canStartJob } from '../lib/jobs.ts'
 import { type LayoutKind } from '../lib/labels.ts'
 import { DEFAULT_FACECAM } from '../lib/region.ts'
 import { runHref } from '../lib/route.ts'
@@ -15,16 +16,24 @@ const toLayout = (kind: LayoutKind): LayoutInput => (kind === 'facecam' ? { kind
 export function Home() {
   const runs = useAsync(api.listRuns)
   const [job, setJob] = useState<Job | null>(null)
+  const { reload } = runs
+  const finishJob = useCallback(
+    (finished: Job) => {
+      setJob(finished)
+      reload()
+    },
+    [reload],
+  )
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       <div className="space-y-6">
         <Panel title="Nuova analisi">
-          <NewRunForm onStarted={setJob} disabled={job?.status === 'running'} />
+          <NewRunForm onStarted={setJob} disabled={!canStartJob(job)} />
         </Panel>
         {job && (
           <Panel title="Lavorazione">
-            <JobPanel key={job.id} initial={job} onFinished={runs.reload} />
+            <JobPanel key={job.id} initial={job} onFinished={finishJob} />
           </Panel>
         )}
         <Panel title="TikTok">

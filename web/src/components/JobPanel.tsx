@@ -7,7 +7,7 @@ const POLL_MS = 1500
 
 interface JobPanelProps {
   readonly initial: Job
-  readonly onFinished: () => void
+  readonly onFinished: (job: Job) => void
 }
 
 export function JobPanel({ initial, onFinished }: JobPanelProps) {
@@ -25,7 +25,7 @@ export function JobPanel({ initial, onFinished }: JobPanelProps) {
           setJob(next)
           setError(null)
           setTick((n) => n + 1)
-          if (next.status !== 'running') onFinished()
+          if (next.status !== 'running') onFinished(next)
         },
         (reason: unknown) => {
           if (!active) return

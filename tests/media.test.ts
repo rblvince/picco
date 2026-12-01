@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } from '../src/infra/media.ts'
+import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, proxyArgs, ytDlpSectionArgs } from '../src/infra/media.ts'
 
 const clip = { start: 62.5, end: 100, peakAt: 80, score: 4 }
 
@@ -76,5 +76,19 @@ describe('chatDownloadArgs', () => {
       '--collision',
       'Overwrite',
     ])
+  })
+})
+
+describe('proxyArgs', () => {
+  it('encodes a 540p baseline proxy with a keyframe every 15 frames, AAC 96k and faststart', () => {
+    const args = proxyArgs('/runs/r/clip-01.source.mp4', '/runs/r/clip-01.proxy.tmp.mp4')
+
+    expect(args.slice(0, 4)).toEqual(['-hide_banner', '-y', '-i', '/runs/r/clip-01.source.mp4'])
+    expect(args[args.indexOf('-vf') + 1]).toBe('scale=-2:540')
+    expect(args[args.indexOf('-profile:v') + 1]).toBe('baseline')
+    expect(args[args.indexOf('-g') + 1]).toBe('15')
+    expect(args[args.indexOf('-b:a') + 1]).toBe('96k')
+    expect(args[args.indexOf('-movflags') + 1]).toBe('+faststart')
+    expect(args.at(-1)).toBe('/runs/r/clip-01.proxy.tmp.mp4')
   })
 })

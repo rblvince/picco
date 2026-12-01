@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import request from 'supertest'
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, type ProjectFeature } from '../../src/server/app.ts'
 import type { JobManager } from '../../src/server/jobs.ts'
 import { openProject, saveProject } from '../../src/server/projects.ts'
+import { HttpError } from '../../src/server/errors.ts'
 import { makeRun } from './helpers.ts'
 
 const SOURCE = { width: 1920, height: 1080, fps: 30 }
@@ -18,12 +19,14 @@ describe('project API', () => {
   const render = vi.fn()
   const renderProject = vi.fn()
   const previewProject = vi.fn()
+  const proxyPath = vi.fn()
 
   const projects = (): ProjectFeature => ({
     open: (id, rank) => openProject(root, id, rank, async () => SOURCE),
     save: (id, rank, body) => saveProject(root, id, rank, body),
     render: renderProject,
     preview: previewProject,
+    proxy: proxyPath,
   })
   const app = () => createApp({ outputRoot: root, jobs, render, projects: projects() })
   const url = (tail: string) => `/api/runs/run1/clips/1/${tail}`
@@ -34,6 +37,7 @@ describe('project API', () => {
     render.mockReset()
     renderProject.mockReset()
     previewProject.mockReset()
+    proxyPath.mockReset()
   })
 
   afterEach(async () => {
@@ -106,8 +110,24 @@ describe('project API', () => {
     await request(app()).post(url('preview')).send({ project, at: -1 }).expect(400)
   })
 
+  it('serves the proxy with Range support and 409 while it is being encoded', async () => {
+    const proxy = join(dir, 'clip-01.proxy.mp4')
+    await writeFile(proxy, '0123456789')
+    proxyPath.mockResolvedValue(proxy)
+
+    const part = await request(app()).get(url('proxy')).set('Range', 'bytes=2-5').expect(206)
+    expect(part.headers['content-type']).toBe('video/mp4')
+    expect(part.headers['content-range']).toBe('bytes 2-5/10')
+    expect(proxyPath).toHaveBeenCalledWith('run1', 1)
+
+    proxyPath.mockRejectedValue(new HttpError(409, 'The proxy of clip 1 is being prepared, try again in a moment'))
+    const busy = await request(app()).get(url('proxy')).expect(409)
+    expect(busy.body.error).toMatch(/being prepared/)
+  })
+
   it('answers 503 for project routes when the feature is not wired', async () => {
     const bare = createApp({ outputRoot: root, jobs, render, logError: () => {} })
     await request(bare).get(url('project')).expect(503)
+    await request(bare).get(url('proxy')).expect(503)
   })
 })

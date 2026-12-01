@@ -36,6 +36,8 @@ export interface ProjectFeature {
   readonly save: (runId: string, rank: number, body: unknown) => Promise<{ revision: number }>
   readonly render: (runId: string, rank: number, project: unknown) => Promise<unknown>
   readonly preview: (runId: string, rank: number, request: ProjectPreviewRequest) => Promise<Buffer>
+  /** Absolute path of the clip's playback proxy, encoded first when missing or stale (409 while encoding). */
+  readonly proxy: (runId: string, rank: number) => Promise<string>
 }
 
 /** The new bodies carry a `project`; anything else is the legacy layout form. */
@@ -163,6 +165,14 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   api.put('/runs/:id/clips/:rank/project', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
     ok(res, await projectsOf().save(req.params.id, rank, req.body))
+  })
+
+  api.get('/runs/:id/clips/:rank/proxy', async (req, res, next) => {
+    const rank = rankSchema.parse(req.params.rank)
+    const path = await projectsOf().proxy(req.params.id, rank)
+    res.sendFile(path, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-cache' } }, (error) => {
+      if (error && !res.headersSent) next(error)
+    })
   })
 
   api.post('/runs/:id/clips/:rank/render', async (req, res) => {

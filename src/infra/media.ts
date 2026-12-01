@@ -76,3 +76,20 @@ export function ffmpegCutArgs(inputPath: string, clip: Clip, outputPath: string)
 export function chatDownloadArgs(vodId: string, outputPath: string): string[] {
   return ['chatdownload', '--id', vodId, '--output', outputPath, '--collision', 'Overwrite']
 }
+
+/** Proxy height and GOP (spec §6.1): small enough to scrub on a laptop, a keyframe every half second at 30 fps. */
+const PROXY_HEIGHT = 540
+const PROXY_GOP = 15
+
+/** A light H.264 copy of the horizontal source that the editor plays and scrubs on its canvas. */
+export function proxyArgs(inputPath: string, outputPath: string): string[] {
+  return [
+    '-hide_banner', '-y', '-i', inputPath,
+    '-vf', `scale=-2:${PROXY_HEIGHT}`,
+    '-c:v', 'libx264', '-profile:v', 'baseline', '-preset', 'veryfast', '-crf', '26',
+    '-g', String(PROXY_GOP), '-keyint_min', String(PROXY_GOP), '-sc_threshold', '0', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '96k',
+    '-movflags', '+faststart',
+    outputPath,
+  ]
+}

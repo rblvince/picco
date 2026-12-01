@@ -10,6 +10,7 @@ import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
 import { previewProject, renderProject } from './project-render.ts'
 import { openProject, saveProject } from './projects.ts'
+import { createProxies } from './proxy.ts'
 import { createPublisher } from './publisher.ts'
 import { previewClip, renderClip } from './render.ts'
 import type { TikTokFeature } from './tiktok-routes.ts'
@@ -78,6 +79,7 @@ const tiktok = tiktokFeature(outputRoot, listenPort)
 const captions = captionFeature(outputRoot)
 
 const media = { run: runCommand, ffmpeg: bins.ffmpeg }
+const proxies = createProxies(media)
 
 const app = createApp({
   outputRoot,
@@ -89,6 +91,7 @@ const app = createApp({
     save: (runId, rank, body) => saveProject(outputRoot, runId, rank, body),
     render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles }),
     preview: (runId, rank, request) => previewProject(outputRoot, runId, rank, request, media),
+    proxy: (runId, rank) => proxies.path(outputRoot, runId, rank),
   },
   logError,
   ...(existsSync(staticDir) && { staticDir }),

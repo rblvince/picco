@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator, type GeminiFetch } from '../src/infra/gemini-captions.ts'
+import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL, geminiCaptionGenerator, type GeminiFetch } from '../src/infra/gemini-captions.ts'
 
 const option = (hook: string) => ({ hook, question: 'Voi che avreste fatto?', hashtags: ['twitch', 'clip'] })
 const options = [option('Uno'), option('Due'), option('Tre')]
@@ -71,6 +71,16 @@ describe('geminiCaptionGenerator', () => {
     await expect(geminiCaptionGenerator({ apiKey: 'k', fetch: blocked.fetch })('p')).rejects.toMatchObject({ status: 502, message: expect.stringContaining('rifiutato') })
     const malformed = fakeFetch(answer('{"options": []}'))
     await expect(geminiCaptionGenerator({ apiKey: 'k', fetch: malformed.fetch })('p')).rejects.toMatchObject({ status: 502, message: expect.stringContaining('formato') })
+  })
+
+  it('falls back to the lighter model when the main one is overloaded', async () => {
+    const sent: string[] = []
+    const fetch: GeminiFetch = async (url) => {
+      sent.push(url)
+      return sent.length === 1 ? reply({ error: { message: 'overloaded' } }, 503) : answer(JSON.stringify({ options }))
+    }
+    expect(await geminiCaptionGenerator({ apiKey: 'k', fetch })('p')).toEqual(options)
+    expect(sent[1]).toContain(`/models/${FALLBACK_GEMINI_MODEL}:generateContent`)
   })
 
   it('turns a network failure into a readable error', async () => {

@@ -27,11 +27,13 @@ export function binaries(env: NodeJS.ProcessEnv = process.env): Binaries {
     ytDlp: env.PICCO_YTDLP ?? (existsSync(localYtDlp) ? localYtDlp : 'yt-dlp'),
     twitchDownloader: env.PICCO_TWITCH_DOWNLOADER ?? (existsSync(localTdl) ? localTdl : 'TwitchDownloaderCLI'),
     ffmpeg: env.PICCO_FFMPEG ?? (existsSync(localFfmpeg) ? localFfmpeg : 'ffmpeg'),
-    ...withCookies(cookiesBrowser(env)),
+    ...withCookies(cookiesBrowser(env), env),
   }
 }
 
-const withCookies = (browser: string | undefined) => (browser ? { ytDlpCookiesBrowser: browser } : {})
+/** With a browser set, its Twitch session is saved once under the output folder (see infra/cookie-jar.ts). */
+const withCookies = (browser: string | undefined, env: NodeJS.ProcessEnv) =>
+  browser ? { ytDlpCookiesBrowser: browser, ytDlpCookieJar: resolve(env.PICCO_OUTPUT ?? 'output', '.twitch', 'cookies.txt') } : {}
 
 /** A path with a slash must exist as given; a bare name must be found in one of the PATH folders. */
 function commandExists(command: string, env: NodeJS.ProcessEnv): boolean {

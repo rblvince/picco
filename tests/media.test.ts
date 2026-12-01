@@ -42,6 +42,13 @@ describe('ytDlpSectionArgs', () => {
     expect(args.indexOf('--cookies-from-browser')).toBeLessThan(args.indexOf('--'))
   })
 
+  it('reads and writes the saved cookie file before the URL', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4', { cookieJar: '/out/.twitch/cookies.txt' })
+    expect(args[args.indexOf('--cookies') + 1]).toBe('/out/.twitch/cookies.txt')
+    expect(args.indexOf('--cookies')).toBeLessThan(args.indexOf('--'))
+    expect(args).not.toContain('--cookies-from-browser')
+  })
+
   it('sends no cookies unless a browser is configured', () => {
     expect(ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4')).not.toContain('--cookies-from-browser')
   })

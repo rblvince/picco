@@ -18,11 +18,16 @@ export function formatTimestamp(seconds: number): string {
 export interface YtDlpOptions {
   /** Browser holding a Twitch session, needed for subscriber-only VODs. */
   readonly cookiesBrowser?: string
+  /** Netscape cookie file: read from it, and written back to it (also after reading the browser). */
+  readonly cookieJar?: string
 }
 
 /** yt-dlp args that download only the clip range, so a multi-hour VOD is never fetched whole. */
 export function ytDlpSectionArgs(vodId: string, clip: Clip, outputPath: string, options: YtDlpOptions = {}): string[] {
-  const cookies = options.cookiesBrowser ? ['--cookies-from-browser', options.cookiesBrowser] : []
+  const cookies = [
+    ...(options.cookiesBrowser ? ['--cookies-from-browser', options.cookiesBrowser] : []),
+    ...(options.cookieJar ? ['--cookies', options.cookieJar] : []),
+  ]
   return [
     ...cookies,
     '--no-playlist',

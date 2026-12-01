@@ -25,6 +25,12 @@ describe('binaries', () => {
     expect(binaries({ PICCO_YTDLP_COOKIES_BROWSER: '' }).ytDlpCookiesBrowser).toBeUndefined()
   })
 
+  it('keeps the saved Twitch session under the output folder only when a browser is set', () => {
+    expect(binaries({ PICCO_YTDLP_COOKIES_BROWSER: 'chrome' }).ytDlpCookieJar).toBe(resolve('output', '.twitch', 'cookies.txt'))
+    expect(binaries({ PICCO_YTDLP_COOKIES_BROWSER: 'chrome', PICCO_OUTPUT: '/data/picco' }).ytDlpCookieJar).toBe('/data/picco/.twitch/cookies.txt')
+    expect(binaries({}).ytDlpCookieJar).toBeUndefined()
+  })
+
   it('refuses an unknown cookies browser at startup instead of failing every download', () => {
     expect(() => binaries({ PICCO_YTDLP_COOKIES_BROWSER: 'chrome --exec rm' })).toThrow(/PICCO_YTDLP_COOKIES_BROWSER/)
   })

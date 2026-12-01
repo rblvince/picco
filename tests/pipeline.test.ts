@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -158,6 +158,84 @@ describe('runPipeline', () => {
 
       const saved = JSON.parse(await readFile(join(dir, 'analysis.json'), 'utf8'))
       expect(saved.layout).toEqual({ kind: 'blur' })
+    })
+  })
+
+  describe('saved Twitch session', () => {
+    const dump = ['# Netscape HTTP Cookie File', '.twitch.tv\tTRUE\t/\tTRUE\t0\tauth-token\tabc', '.google.com\tTRUE\t/\tTRUE\t0\tSID\txyz'].join('\n')
+    const jarOf = (): string => join(dir, '.twitch', 'cookies.txt')
+    const cookieBins = (): PipelineConfig['bins'] => ({ ...bins, ytDlpCookiesBrowser: 'chrome', ytDlpCookieJar: jarOf() })
+    const flag = (call: Call | undefined, name: string): string | undefined => (call && call.args.includes(name) ? call.args[call.args.indexOf(name) + 1] : undefined)
+
+    /** Fake yt-dlp: like the real one, dumps every browser cookie into --cookies when reading from the browser. */
+    const ytDlpExporting = (fail?: (call: Call) => boolean) => async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+      const result = await fakeRun(cmd, args)
+      if (cmd !== bins.ytDlp) return result
+      const call = { cmd, args }
+      const jar = flag(call, '--cookies')
+      if (jar && args.includes('--cookies-from-browser')) await writeFile(jar, dump)
+      if (fail?.(call)) throw new Error('yt-dlp failed with exit code 1: ERROR: [twitch:vod] 2001234567: subscriber-only content.')
+      return result
+    }
+
+    it('reads the browser once, then reuses the saved session for the next clips', async () => {
+      const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 5, cut: true, bins: cookieBins() }
+
+      await runPipeline(config, { ...deps, run: ytDlpExporting() })
+
+      const cuts = calls.filter((c) => c.cmd === 'yt-dlp')
+      expect(cuts.length).toBeGreaterThan(1)
+      expect(flag(cuts[0], '--cookies-from-browser')).toBe('chrome')
+      expect(cuts.slice(1).every((c) => !c.args.includes('--cookies-from-browser'))).toBe(true)
+      expect(cuts.every((c) => flag(c, '--cookies') === jarOf())).toBe(true)
+    })
+
+    it('stores only the Twitch cookies, readable by the owner only', async () => {
+      const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins: cookieBins() }
+
+      await runPipeline(config, { ...deps, run: ytDlpExporting() })
+
+      const saved = await readFile(jarOf(), 'utf8')
+      expect(saved).toContain('auth-token')
+      expect(saved).not.toContain('google')
+      expect((await stat(jarOf())).mode & 0o777).toBe(0o600)
+    })
+
+    it('re-reads the browser once when the saved session has expired', async () => {
+      await mkdir(join(dir, '.twitch'), { recursive: true })
+      await writeFile(jarOf(), '# Netscape HTTP Cookie File\n.twitch.tv\tTRUE\t/\tTRUE\t0\tauth-token\told')
+      const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins: cookieBins() }
+
+      await runPipeline(config, { ...deps, run: ytDlpExporting((c) => !c.args.includes('--cookies-from-browser')) })
+
+      const cuts = calls.filter((c) => c.cmd === 'yt-dlp')
+      expect(cuts).toHaveLength(2)
+      expect(cuts[0]?.args).not.toContain('--cookies-from-browser')
+      expect(flag(cuts[1], '--cookies-from-browser')).toBe('chrome')
+    })
+
+    it('filters a jar left unfiltered by a crash before handing it to yt-dlp again', async () => {
+      await mkdir(join(dir, '.twitch'), { recursive: true })
+      await writeFile(jarOf(), dump, { mode: 0o644 })
+      const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins: cookieBins() }
+      let seenByYtDlp = ''
+      const run = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+        if (cmd === bins.ytDlp) seenByYtDlp = await readFile(jarOf(), 'utf8')
+        return fakeRun(cmd, args)
+      }
+
+      await runPipeline(config, { ...deps, run })
+
+      expect(seenByYtDlp).toContain('auth-token')
+      expect(seenByYtDlp).not.toContain('google')
+    })
+
+    it('forgets a session that cannot open the VOD, so the next run reads the browser again', async () => {
+      const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins: cookieBins() }
+
+      await expect(runPipeline(config, { ...deps, run: ytDlpExporting(() => true) })).rejects.toThrow(/riservato agli abbonati/)
+
+      await expect(stat(jarOf())).rejects.toThrow()
     })
   })
 })

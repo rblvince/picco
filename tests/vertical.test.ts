@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLayout, parseRegion, verticalArgs, verticalFilter } from '../src/infra/vertical.ts'
+import { parseLayout, parseRegion, previewArgs, verticalArgs, verticalFilter } from '../src/infra/vertical.ts'
 
 describe('parseRegion', () => {
   it('parses x,y,w,h fractions of the frame', () => {
@@ -40,7 +40,15 @@ describe('parseLayout', () => {
   })
 
   it('rejects unknown layouts', () => {
-    expect(() => parseLayout('zoom', undefined)).toThrow(/layout/)
+    expect(() => parseLayout('spin', undefined)).toThrow(/layout/)
+  })
+
+  it('accepts the new layouts, with a region where the camera is needed', () => {
+    expect(parseLayout('blurzoom', undefined)).toEqual({ kind: 'blurzoom' })
+    expect(parseLayout('zoom', undefined)).toEqual({ kind: 'zoom' })
+    expect(parseLayout('pip', '0,0,0.3,0.3')).toEqual({ kind: 'pip', cam: { x: 0, y: 0, width: 0.3, height: 0.3 } })
+    expect(parseLayout('reaction', '0,0,0.3,0.3')?.kind).toBe('reaction')
+    expect(() => parseLayout('pip', undefined)).toThrow(/--facecam/)
   })
 })
 
@@ -69,6 +77,59 @@ describe('verticalFilter', () => {
     expect(filter).toContain('vstack')
     expect(filter).toContain('1080:768')
     expect(filter).toContain('1080:1152')
+  })
+})
+
+describe('verticalFilter: new layouts', () => {
+  const cam = { x: 0.7, y: 0.05, width: 0.25, height: 0.3 }
+
+  it('blurzoom: blurred background with the frame enlarged so the bands are thinner', () => {
+    const filter = verticalFilter({ kind: 'blurzoom' })
+
+    expect(filter).toContain('boxblur')
+    expect(filter).toContain('scale=1404:-2,crop=1080:ih')
+    expect(filter.endsWith('[v]')).toBe(true)
+  })
+
+  it('zoom: 9:16 crop with a slow capped punch-in at a steady frame rate', () => {
+    const filter = verticalFilter({ kind: 'zoom' })
+
+    expect(filter).toContain('fps=30')
+    expect(filter).toContain("zoompan=z='min(1+")
+    expect(filter).toContain('s=1080x1920')
+  })
+
+  it('pip: full-screen gameplay with the framed camera overlaid near the top', () => {
+    const filter = verticalFilter({ kind: 'pip', cam })
+
+    expect(filter).toContain('crop=w=iw*0.2500:h=ih*0.3000:x=iw*0.7000:y=ih*0.0500')
+    expect(filter).toContain('pad=')
+    expect(filter).toContain('overlay=')
+    expect(filter).toContain('scale=1080:1920')
+  })
+
+  it('reaction: a big camera above a short gameplay strip', () => {
+    const filter = verticalFilter({ kind: 'reaction', cam })
+
+    expect(filter).toContain('vstack')
+    expect(filter).toContain('crop=1080:1152,setsar=1[cam]')
+    expect(filter).toContain('1080:768,setsar=1[game]')
+  })
+
+  it('keeps the karaoke subtitles on every layout', () => {
+    for (const layout of [{ kind: 'blurzoom' }, { kind: 'zoom' }, { kind: 'pip', cam }, { kind: 'reaction', cam }] as const) {
+      expect(verticalFilter(layout, '/tmp/c.ass').endsWith("ass=filename='/tmp/c.ass',format=yuv420p[v]")).toBe(true)
+    }
+  })
+})
+
+describe('previewArgs', () => {
+  it('renders a single frame at the requested second, without audio', () => {
+    const args = previewArgs('/in/src.mp4', { kind: 'zoom' }, '/out/p.jpg', 3.25)
+
+    expect(args.slice(2, 6)).toEqual(['-ss', '3.250', '-i', '/in/src.mp4'])
+    expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-an']))
+    expect(args.at(-1)).toBe('/out/p.jpg')
   })
 })
 

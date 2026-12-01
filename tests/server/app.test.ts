@@ -114,6 +114,46 @@ describe('HTTP API', () => {
     })
   })
 
+  it('accepts the new layouts in render requests', async () => {
+    render.mockResolvedValue({ rank: 1 })
+    const cam = { x: 0.7, y: 0, width: 0.3, height: 0.3 }
+
+    for (const layout of [{ kind: 'blurzoom' }, { kind: 'zoom' }, { kind: 'pip', cam }, { kind: 'reaction', cam }]) {
+      await request(app()).post('/api/runs/run1/clips/1/render').send({ layout, start: 10, end: 40 }).expect(200)
+    }
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'pip' }, start: 10, end: 40 }).expect(400)
+  })
+
+  it('serves a JPEG preview of a validated 9:16 layout', async () => {
+    const preview = vi.fn().mockResolvedValue(Buffer.from('jpeg-bytes'))
+    const withPreview = createApp({ outputRoot: root, jobs, render, preview })
+
+    const res = await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'zoom' }, at: 3 }).expect(200)
+
+    expect(res.headers['content-type']).toMatch(/image\/jpeg/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(preview).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'zoom' }, at: 3 })
+    await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'none' }, at: 3 }).expect(400)
+    await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'zoom' }, at: -1 }).expect(400)
+  })
+
+  it('refuses previews beyond the parallel limit, so ffmpeg cannot pile up', async () => {
+    const pending: Array<(image: Buffer) => void> = []
+    const preview = vi.fn(() => new Promise<Buffer>((resolve) => pending.push(resolve)))
+    const server = createApp({ outputRoot: root, jobs, render, preview })
+    const ask = () => request(server).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'blur' }, at: 1 })
+
+    const running = [ask().then((res) => res), ask().then((res) => res)]
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(2))
+    const refused = await ask().expect(429)
+    pending.forEach((resolve) => resolve(Buffer.from('jpeg')))
+    await Promise.all(running)
+    preview.mockResolvedValue(Buffer.from('jpeg'))
+    await ask().expect(200)
+
+    expect(refused.body.error).toMatch(/preview/i)
+  })
+
   it('passes the subtitles flag through to the renderer', async () => {
     render.mockResolvedValue({ rank: 1 })
 

@@ -6,19 +6,23 @@ import type { CaptionWriter } from './caption-writer.ts'
 import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
 import type { JobManager } from './jobs.ts'
-import type { RenderRequest } from './render.ts'
+import type { PreviewRequest, RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
-import { newRunSchema, rankSchema, renderBodySchema, reviewBodySchema } from './schemas.ts'
+import { newRunSchema, previewBodySchema, rankSchema, renderBodySchema, reviewBodySchema } from './schemas.ts'
 import { type TikTokFeature, tiktokRouter } from './tiktok-routes.ts'
 
 const BODY_LIMIT = '16kb'
 const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+/** Each preview spawns ffmpeg: a couple at a time keeps a dragged webcam box from piling them up. */
+const MAX_PARALLEL_PREVIEWS = 2
 const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 export interface AppDeps {
   readonly outputRoot: string
   readonly jobs: JobManager
   readonly render: (runId: string, rank: number, request: RenderRequest) => Promise<unknown>
+  /** JPEG still of a clip in a 9:16 layout; omitted, the preview route answers 503. */
+  readonly preview?: (runId: string, rank: number, request: PreviewRequest) => Promise<Buffer>
   /** Built web app to serve; omitted in development (Vite serves it). */
   readonly staticDir?: string
   readonly logError?: (error: unknown) => void
@@ -74,6 +78,7 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   const api = express.Router()
   /** Clips with a render in flight: a second one would redo minutes of work and race on the output file. */
   const rendering = new Set<string>()
+  let previewsRunning = 0
 
   api.get('/runs', async (_req, res) => ok(res, await listRuns(root)))
   api.get('/runs/:id', async (req, res) => {
@@ -104,6 +109,20 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
       ok(res, await deps.render(req.params.id, rank, body))
     } finally {
       rendering.delete(key)
+    }
+  })
+
+  api.post('/runs/:id/clips/:rank/preview', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    const body = previewBodySchema.parse(req.body)
+    if (!deps.preview) throw new HttpError(503, 'Format preview unavailable')
+    if (previewsRunning >= MAX_PARALLEL_PREVIEWS) throw new HttpError(429, 'Too many previews at once, try again in a moment')
+    previewsRunning += 1
+    try {
+      const image = await deps.preview(req.params.id, rank, body)
+      res.set('Cache-Control', 'no-store').type('image/jpeg').send(image)
+    } finally {
+      previewsRunning -= 1
     }
   })
 

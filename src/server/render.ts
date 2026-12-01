@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, rename, rm, writeFile } from 'node:fs/promises'
+import { access, copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildAss, clipWords, groupCues } from '../core/subtitles.ts'
 import { ffmpegCutArgs } from '../infra/media.ts'
 import type { CommandRunner } from '../infra/process.ts'
-import { isSafeSubtitlePath, verticalArgs, type Layout, type Trim } from '../infra/vertical.ts'
+import { isSafeSubtitlePath, previewArgs, verticalArgs, type Layout, type Trim } from '../infra/vertical.ts'
 import { transcribeClip, type SubtitleTools } from '../infra/whisper.ts'
 import { HttpError } from './errors.ts'
 import { getRun, runDir, updateClipEdit, type RunClip } from './runs.ts'
@@ -120,4 +120,39 @@ export async function renderClip(
   }
   const subtitles = request.subtitles ?? false
   return updateClipEdit(root, id, rank, { layout: request.layout, start: request.start, end: request.end, subtitles })
+}
+
+export interface PreviewRequest {
+  readonly layout: Layout
+  /** Seconds from the start of the clip's horizontal source. */
+  readonly at: number
+}
+
+/** Stays clear of the last frames, where a seek past the end would give ffmpeg nothing to decode. */
+const PREVIEW_END_MARGIN = 0.5
+
+/** One JPEG frame of the clip in the given layout; the file lives in the temp folder only while it is read. */
+export async function previewClip(
+  root: string,
+  id: string,
+  rank: number,
+  request: PreviewRequest,
+  deps: Pick<RenderDeps, 'run' | 'ffmpeg'>,
+): Promise<Buffer> {
+  const clip = (await getRun(root, id)).clips.find((c) => c.rank === rank)
+  if (!clip) throw new HttpError(404, `Clip ${rank} not found in run ${id}`)
+  const sourceName = clip.sourceFile ?? clip.file
+  if (!sourceName) throw new HttpError(409, `Clip ${rank} was never cut, nothing to preview`)
+  const source = join(runDir(root, id), sourceName)
+  await access(source).catch(() => {
+    throw new HttpError(409, `The source video of clip ${rank} is missing, nothing to preview`)
+  })
+  const at = Math.min(request.at, Math.max(0, clip.sourceEnd - clip.sourceStart - PREVIEW_END_MARGIN))
+  const output = join(tmpdir(), `picco-preview-${randomUUID()}.jpg`)
+  try {
+    await deps.run(deps.ffmpeg, previewArgs(source, request.layout, output, at))
+    return await readFile(output)
+  } finally {
+    await rm(output, { force: true })
+  }
 }

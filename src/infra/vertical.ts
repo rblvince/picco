@@ -8,14 +8,39 @@ export interface Region {
 
 export type Layout =
   | { readonly kind: 'blur' }
+  | { readonly kind: 'blurzoom' }
   | { readonly kind: 'crop' }
+  | { readonly kind: 'zoom' }
   | { readonly kind: 'facecam'; readonly cam: Region }
+  | { readonly kind: 'pip'; readonly cam: Region }
+  | { readonly kind: 'reaction'; readonly cam: Region }
+
+/** Layouts that need the facecam region. */
+export const CAM_LAYOUTS = ['facecam', 'pip', 'reaction'] as const
+const PLAIN_LAYOUTS = ['blur', 'blurzoom', 'crop', 'zoom'] as const
+type CamKind = (typeof CAM_LAYOUTS)[number]
+type PlainKind = (typeof PLAIN_LAYOUTS)[number]
+const isCamKind = (kind: string): kind is CamKind => (CAM_LAYOUTS as readonly string[]).includes(kind)
+const isPlainKind = (kind: string): kind is PlainKind => (PLAIN_LAYOUTS as readonly string[]).includes(kind)
 
 const OUT_W = 1080
 const OUT_H = 1920
-/** Facecam layout split: camera on top, gameplay below. */
-const CAM_H = 768
-const GAME_H = OUT_H - CAM_H
+/** Stacked layouts: camera height on top, gameplay fills the rest. */
+const FACECAM_CAM_H = 768
+const REACTION_CAM_H = 1152
+/** blurzoom: the frame is enlarged to this width and cropped back to 1080, so the blurred bands get thinner. */
+const BLURZOOM_W = 1404
+/** zoom: steady frame rate, 1.5x working size against zoompan jitter, slow punch-in capped at +15%. */
+const ZOOM_FPS = 30
+const ZOOM_WORK_W = 1620
+const ZOOM_WORK_H = 2880
+const ZOOM_STEP = 0.00015
+const ZOOM_MAX = 1.15
+/** pip: camera width, white frame and position below TikTok's top bar. */
+const PIP_CAM_W = 460
+const PIP_BORDER = 6
+const PIP_X = 48
+const PIP_Y = 170
 /** The blurred background is rendered small and scaled up: same look, far cheaper. */
 const BLUR_W = 270
 const BLUR_H = 480
@@ -42,18 +67,13 @@ export function parseRegion(input: string): Region {
 /** Resolves CLI flags to a layout; `null` means "keep the horizontal clip". */
 export function parseLayout(kind: string | undefined, region: string | undefined): Layout | null {
   const resolved = kind ?? (region ? 'facecam' : 'blur')
-  switch (resolved) {
-    case 'none':
-      return null
-    case 'blur':
-    case 'crop':
-      return { kind: resolved }
-    case 'facecam':
-      if (!region) throw new Error('The facecam layout needs --facecam x,y,w,h')
-      return { kind: 'facecam', cam: parseRegion(region) }
-    default:
-      throw new Error(`Unknown layout "${resolved}". Use blur, crop, facecam or none`)
+  if (resolved === 'none') return null
+  if (isPlainKind(resolved)) return { kind: resolved }
+  if (isCamKind(resolved)) {
+    if (!region) throw new Error(`The ${resolved} layout needs --facecam x,y,w,h`)
+    return { kind: resolved, cam: parseRegion(region) }
   }
+  throw new Error(`Unknown layout "${resolved}". Use ${[...PLAIN_LAYOUTS, ...CAM_LAYOUTS].join(', ')} or none`)
 }
 
 const f4 = (value: number): string => value.toFixed(4)
@@ -80,26 +100,60 @@ export function verticalFilter(layout: Layout, subtitlesPath?: string): string {
   return `${graph.slice(0, -LAYOUT_TAIL.length)},${subtitleFilter(subtitlesPath)}${LAYOUT_TAIL}`
 }
 
+const regionCrop = ({ x, y, width, height }: Region): string =>
+  `crop=w=iw*${f4(width)}:h=ih*${f4(height)}:x=iw*${f4(x)}:y=ih*${f4(y)}`
+
+/** Blurred fill background with the frame on top; `foreground` sizes the frame. */
+const blurredBackdrop = (foreground: string): string =>
+  [
+    '[0:v]split=2[bg][fg]',
+    `[bg]scale=${BLUR_W}:${BLUR_H}:force_original_aspect_ratio=increase,crop=${BLUR_W}:${BLUR_H},boxblur=10:2,scale=${OUT_W}:${OUT_H},setsar=1[bgb]`,
+    `[fg]${foreground},setsar=1[fgs]`,
+    '[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]',
+  ].join(';')
+
+/** Camera region on top at `camH`, centre-cropped gameplay below. */
+function stacked(cam: Region, camH: number): string {
+  const gameH = OUT_H - camH
+  return [
+    '[0:v]split=2[c][g]',
+    `[c]${regionCrop(cam)},scale=${OUT_W}:${camH}:force_original_aspect_ratio=increase,crop=${OUT_W}:${camH},setsar=1[cam]`,
+    `[g]${centerCrop(OUT_W, gameH)},scale=${OUT_W}:${gameH},setsar=1[game]`,
+    '[cam][game]vstack=inputs=2,format=yuv420p[v]',
+  ].join(';')
+}
+
+const zoomFilter = (): string =>
+  [
+    `[0:v]fps=${ZOOM_FPS},${centerCrop(9, 16)},scale=${ZOOM_WORK_W}:${ZOOM_WORK_H},setsar=1`,
+    `zoompan=z='min(1+${ZOOM_STEP}*on,${ZOOM_MAX})':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${OUT_W}x${OUT_H}:fps=${ZOOM_FPS}`,
+    'format=yuv420p[v]',
+  ].join(',')
+
+const pipFilter = (cam: Region): string =>
+  [
+    '[0:v]split=2[c][g]',
+    `[g]${centerCrop(9, 16)},scale=${OUT_W}:${OUT_H},setsar=1[game]`,
+    `[c]${regionCrop(cam)},scale=${PIP_CAM_W}:-2,pad=iw+${2 * PIP_BORDER}:ih+${2 * PIP_BORDER}:${PIP_BORDER}:${PIP_BORDER}:color=white,setsar=1[cam]`,
+    `[game][cam]overlay=${PIP_X}:${PIP_Y},format=yuv420p[v]`,
+  ].join(';')
+
 function layoutFilter(layout: Layout): string {
   switch (layout.kind) {
     case 'blur':
-      return [
-        '[0:v]split=2[bg][fg]',
-        `[bg]scale=${BLUR_W}:${BLUR_H}:force_original_aspect_ratio=increase,crop=${BLUR_W}:${BLUR_H},boxblur=10:2,scale=${OUT_W}:${OUT_H},setsar=1[bgb]`,
-        `[fg]scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease,setsar=1[fgs]`,
-        '[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]',
-      ].join(';')
+      return blurredBackdrop(`scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease`)
+    case 'blurzoom':
+      return blurredBackdrop(`scale=${BLURZOOM_W}:-2,crop=${OUT_W}:ih`)
     case 'crop':
       return `[0:v]${centerCrop(9, 16)},scale=${OUT_W}:${OUT_H},setsar=1,format=yuv420p[v]`
-    case 'facecam': {
-      const { x, y, width, height } = layout.cam
-      return [
-        '[0:v]split=2[c][g]',
-        `[c]crop=w=iw*${f4(width)}:h=ih*${f4(height)}:x=iw*${f4(x)}:y=ih*${f4(y)},scale=${OUT_W}:${CAM_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${CAM_H},setsar=1[cam]`,
-        `[g]${centerCrop(OUT_W, GAME_H)},scale=${OUT_W}:${GAME_H},setsar=1[game]`,
-        '[cam][game]vstack=inputs=2,format=yuv420p[v]',
-      ].join(';')
-    }
+    case 'zoom':
+      return zoomFilter()
+    case 'facecam':
+      return stacked(layout.cam, FACECAM_CAM_H)
+    case 'reaction':
+      return stacked(layout.cam, REACTION_CAM_H)
+    case 'pip':
+      return pipFilter(layout.cam)
   }
 }
 
@@ -116,6 +170,30 @@ const trimInput = (inputPath: string, trim: Trim | undefined): string[] =>
 
 /** TikTok plays around -14 LUFS: quiet streams get louder, shouting gets tamed, peaks stay below -1.5 dBTP. */
 const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
+
+const PREVIEW_QUALITY = '4'
+
+/** ffmpeg args for one 1080x1920 still of the layout at `atSeconds`: the format preview, in well under a second. */
+export function previewArgs(inputPath: string, layout: Layout, outputPath: string, atSeconds: number): string[] {
+  return [
+    '-hide_banner',
+    '-y',
+    '-ss',
+    atSeconds.toFixed(3),
+    '-i',
+    inputPath,
+    '-filter_complex',
+    verticalFilter(layout),
+    '-map',
+    '[v]',
+    '-frames:v',
+    '1',
+    '-an',
+    '-q:v',
+    PREVIEW_QUALITY,
+    outputPath,
+  ]
+}
 
 /** ffmpeg args that render a horizontal clip (optionally trimmed) into a 1080x1920 vertical one. */
 export function verticalArgs(

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CommandResult } from '../../src/infra/process.ts'
-import { renderClip } from '../../src/server/render.ts'
+import { previewClip, renderClip } from '../../src/server/render.ts'
 import { getRun } from '../../src/server/runs.ts'
 import { makeRun, writeOutputs } from './helpers.ts'
 
@@ -212,3 +212,64 @@ describe('renderClip', () => {
     })
   })
 })
+
+describe('previewClip', () => {
+  let root: string
+  let calls: Call[]
+
+  const run = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+    calls = [...calls, { cmd, args }]
+    const output = args.at(-1)
+    if (output?.endsWith('.jpg')) await writeFile(output, 'fake jpeg')
+    return { stdout: '', stderr: '' }
+  }
+  const deps = { run, ffmpeg: 'ffmpeg' }
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'picco-preview-'))
+    calls = []
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('renders one frame of the horizontal source with the layout and leaves no file behind', async () => {
+    const dir = await makeRun(root, 'run1')
+
+    const image = await previewClip(root, 'run1', 1, { layout: { kind: 'zoom' }, at: 2.5 }, deps)
+
+    expect(image.toString()).toBe('fake jpeg')
+    const args = calls[0]!.args
+    expect(args[args.indexOf('-i') + 1]).toBe(join(dir, 'clip-01.source.mp4'))
+    expect(args[args.indexOf('-ss') + 1]).toBe('2.500')
+    expect(args).toEqual(expect.arrayContaining(['-frames:v', '1']))
+    expect(existsSync(args.at(-1)!)).toBe(false)
+  })
+
+  it('clamps the frame time inside the source cut', async () => {
+    await makeRun(root, 'run1')
+    const clip = (await getRun(root, 'run1')).clips[0]!
+
+    await previewClip(root, 'run1', 1, { layout: { kind: 'blur' }, at: 99_999 }, deps)
+
+    const args = calls[0]!.args
+    expect(Number(args[args.indexOf('-ss') + 1])).toBeLessThan(clip.sourceEnd - clip.sourceStart)
+  })
+
+  it('answers 409 when no video of the clip is left, instead of letting ffmpeg fail', async () => {
+    const dir = await makeRun(root, 'run1')
+    await rm(join(dir, 'clip-01.source.mp4'))
+    await rm(join(dir, 'clip-01.mp4'))
+
+    await expect(previewClip(root, 'run1', 1, { layout: { kind: 'blur' }, at: 0 }, deps)).rejects.toMatchObject({ status: 409 })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('refuses a missing clip', async () => {
+    await makeRun(root, 'run1')
+
+    await expect(previewClip(root, 'run1', 9, { layout: { kind: 'blur' }, at: 0 }, deps)).rejects.toThrow(/not found/)
+  })
+})
+

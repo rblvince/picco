@@ -15,17 +15,29 @@ export const regionSchema = z
     message: 'The facecam region must fit inside the frame',
   })
 
-const blur = z.object({ kind: z.literal('blur') })
-const crop = z.object({ kind: z.literal('crop') })
-const facecam = z.object({ kind: z.literal('facecam'), cam: regionSchema })
+const verticalLayouts = [
+  z.object({ kind: z.literal('blur') }),
+  z.object({ kind: z.literal('blurzoom') }),
+  z.object({ kind: z.literal('crop') }),
+  z.object({ kind: z.literal('zoom') }),
+  z.object({ kind: z.literal('facecam'), cam: regionSchema }),
+  z.object({ kind: z.literal('pip'), cam: regionSchema }),
+  z.object({ kind: z.literal('reaction'), cam: regionSchema }),
+] as const
 
 /** A stored vertical layout (null, kept outside the schema, means horizontal). */
-export const layoutSchema: z.ZodType<Layout> = z.discriminatedUnion('kind', [blur, crop, facecam])
+export const layoutSchema: z.ZodType<Layout> = z.discriminatedUnion('kind', verticalLayouts)
 
 /** Layout as sent by the client: `{ kind: 'none' }` keeps the clip horizontal. */
 export const layoutInputSchema = z
-  .discriminatedUnion('kind', [blur, crop, facecam, z.object({ kind: z.literal('none') })])
+  .discriminatedUnion('kind', [...verticalLayouts, z.object({ kind: z.literal('none') })])
   .transform((layout): Layout | null => (layout.kind === 'none' ? null : layout))
+
+/** Still frame of a 9:16 layout, `at` seconds into the clip's horizontal source. */
+export const previewBodySchema = z.object({
+  layout: layoutSchema,
+  at: z.number().nonnegative(),
+})
 
 export const clipStatusSchema = z.enum(['pending', 'approved', 'rejected'])
 export type ClipStatus = z.infer<typeof clipStatusSchema>

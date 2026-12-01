@@ -7,7 +7,7 @@ import { createApp } from './app.ts'
 import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
 import { createPublisher } from './publisher.ts'
-import { renderClip } from './render.ts'
+import { previewClip, renderClip } from './render.ts'
 import type { TikTokFeature } from './tiktok-routes.ts'
 import { createTikTokService } from './tiktok-service.ts'
 import { fileTokenStore } from './tiktok-store.ts'
@@ -62,6 +62,7 @@ const captions = captionFeature(outputRoot)
 const app = createApp({
   outputRoot,
   jobs: createJobManager({ outputRoot, bins, run: runCommand }),
+  preview: (runId, rank, request) => previewClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg }),
   render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg, subtitles }),
   logError,
   ...(existsSync(staticDir) && { staticDir }),

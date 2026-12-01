@@ -150,6 +150,8 @@ describe('renderClip', () => {
       expect(ass).toMatch(/,Meter,/)
       const peak = (before.peakAt - request.start).toFixed(3)
       expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-filter_complex') + 1]).toContain(`in/30-${peak}`)
+      expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-filter_complex') + 1]).toContain('xfade=transition=fade')
+      expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-af') + 1]).toContain('afade=t=out')
       expect(clip.subtitles).toBe(true)
       expect((await readdir(dir)).filter((f) => f.endsWith('.ass') || f.endsWith('.wav'))).toEqual([])
     })

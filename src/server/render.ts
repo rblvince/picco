@@ -87,7 +87,8 @@ function signatureOf(run: RunDetail, clip: RunClip, request: RenderRequest): Sig
 function renderArgs(source: string, request: RenderRequest, clip: RunClip, output: string, ass?: string): string[] {
   const trim = trimOf(request, clip)
   const peak = ass ? (peakInClip(request, clip) ?? undefined) : undefined
-  if (request.layout) return verticalArgs(source, request.layout, output, trim, ass, peak)
+  const extras = { subtitlesPath: ass, peakSeconds: peak, loopDuration: ass ? trim.duration : undefined }
+  if (request.layout) return verticalArgs(source, request.layout, output, trim, extras)
   const { offset, duration } = trim
   return ffmpegCutArgs(source, { start: offset, end: offset + duration, peakAt: offset, score: clip.score }, output)
 }

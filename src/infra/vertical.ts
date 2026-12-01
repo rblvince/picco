@@ -99,7 +99,8 @@ const PUNCH_ZOOM = 0.08
 const PUNCH_IN_SECONDS = 0.12
 const PUNCH_HOLD_SECONDS = 0.5
 const PUNCH_OUT_SECONDS = 0.5
-const PUNCH_FPS = 30
+/** The punch-in and the loop both work frame by frame at a steady rate. */
+const EFFECT_FPS = 30
 
 /**
  * zoompan keeps the 1080x1920 size while zooming. fps comes first, so the input frame number divided by
@@ -108,25 +109,70 @@ const PUNCH_FPS = 30
 function punchFilter(peakSeconds: number): string {
   if (!Number.isFinite(peakSeconds) || peakSeconds < 0) throw new Error(`Invalid peak time "${peakSeconds}"`)
   const p = peakSeconds.toFixed(3)
-  const time = `in/${PUNCH_FPS}`
+  const time = `in/${EFFECT_FPS}`
   const rise = `min(1,max(0,(${time}-${p})/${PUNCH_IN_SECONDS}))`
   const fall = `min(1,max(0,1-(${time}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`
   const zoom = `1+${PUNCH_ZOOM}*${rise}*${fall}`
-  return `fps=${PUNCH_FPS},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${FRAME_W}x${FRAME_H}:fps=${PUNCH_FPS}`
+  return `fps=${EFFECT_FPS},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${FRAME_W}x${FRAME_H}:fps=${EFFECT_FPS}`
 }
 
 /**
- * The layout graph; with `subtitlesPath`, the ASS script is burned in after the layout, and with
- * `peakSeconds` (seconds into the rendered clip) the frame punches in at the chat peak, under the subtitles.
+ * Loop ending: the last 0.35 s dissolve into the clip's first frame and the audio dips around the seam,
+ * so TikTok's replay starts without a jump or a click.
  */
-export function verticalFilter(layout: Layout, subtitlesPath?: string, peakSeconds?: number): string {
+const LOOP_FADE_SECONDS = 0.35
+const LOOP_MIN_SECONDS = 1
+const AUDIO_FADE_IN_SECONDS = 0.08
+const AUDIO_FADE_OUT_SECONDS = 0.3
+
+function assertLoopDuration(duration: number): void {
+  if (!Number.isFinite(duration) || duration < LOOP_MIN_SECONDS) throw new Error(`Invalid loop duration "${duration}"`)
+}
+
+/**
+ * Ends the current chain: the head is split, its first frame held as a still and cross-faded in at the end.
+ * The main branch is padded with its last frame, so a source a few frames short still gets the whole dissolve.
+ */
+function loopTail(duration: number): string {
+  assertLoopDuration(duration)
+  const fade = LOOP_FADE_SECONDS.toFixed(3)
+  const offset = (duration - LOOP_FADE_SECONDS).toFixed(3)
+  return [
+    `fps=${EFFECT_FPS},settb=AVTB,split=2[loopmain][loopfirst]`,
+    `[loopfirst]trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${fade}[loopstill]`,
+    `[loopmain]tpad=stop_mode=clone:stop_duration=${fade}[loopbody]`,
+    `[loopbody][loopstill]xfade=transition=fade:duration=${fade}:offset=${offset}`,
+  ].join(';')
+}
+
+/** Optional finishing touches burned onto the layout, in this order: punch-in, loop, subtitles. */
+export interface VerticalExtras {
+  /** ASS script burned in last, so the signature and captions stay steady. */
+  readonly subtitlesPath?: string
+  /** Seconds into the rendered clip of the chat peak. */
+  readonly peakSeconds?: number
+  /** Length of the rendered clip in seconds; when set, the ending loops back to the start. */
+  readonly loopDuration?: number
+}
+
+export function verticalFilter(layout: Layout, extras: VerticalExtras = {}): string {
+  const { subtitlesPath, peakSeconds, loopDuration } = extras
   const graph = layoutFilter(layout)
-  const extras = [
+  const steps = [
     ...(peakSeconds === undefined ? [] : [punchFilter(peakSeconds)]),
+    ...(loopDuration === undefined ? [] : [loopTail(loopDuration)]),
     ...(subtitlesPath === undefined ? [] : [subtitleFilter(subtitlesPath)]),
   ]
-  if (extras.length === 0) return graph
-  return `${graph.slice(0, -LAYOUT_TAIL.length)},${extras.join(',')}${LAYOUT_TAIL}`
+  if (steps.length === 0) return graph
+  return `${graph.slice(0, -LAYOUT_TAIL.length)},${steps.join(',')}${LAYOUT_TAIL}`
+}
+
+/** Loudness for TikTok, plus the fades around the loop seam when the clip loops. */
+function audioFilter(loopDuration: number | undefined): string {
+  if (loopDuration === undefined) return LOUDNORM
+  assertLoopDuration(loopDuration)
+  const fadeOutAt = (loopDuration - AUDIO_FADE_OUT_SECONDS).toFixed(3)
+  return `${LOUDNORM},afade=t=in:d=${AUDIO_FADE_IN_SECONDS.toFixed(3)},afade=t=out:st=${fadeOutAt}:d=${AUDIO_FADE_OUT_SECONDS.toFixed(3)}`
 }
 
 const regionCrop = ({ x, y, width, height }: Region): string =>
@@ -230,15 +276,14 @@ export function verticalArgs(
   layout: Layout,
   outputPath: string,
   trim?: Trim,
-  subtitlesPath?: string,
-  peakSeconds?: number,
+  extras: VerticalExtras = {},
 ): string[] {
   return [
     '-hide_banner',
     '-y',
     ...trimInput(inputPath, trim),
     '-filter_complex',
-    verticalFilter(layout, subtitlesPath, peakSeconds),
+    verticalFilter(layout, extras),
     '-map',
     '[v]',
     '-map',
@@ -250,7 +295,7 @@ export function verticalArgs(
     '-crf',
     '20',
     '-af',
-    LOUDNORM,
+    audioFilter(extras.loopDuration),
     '-ar',
     '48000',
     '-c:a',

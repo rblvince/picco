@@ -118,14 +118,14 @@ describe('verticalFilter: new layouts', () => {
 
   it('keeps the karaoke subtitles on every layout', () => {
     for (const layout of [{ kind: 'blurzoom' }, { kind: 'zoom' }, { kind: 'pip', cam }, { kind: 'reaction', cam }] as const) {
-      expect(verticalFilter(layout, '/tmp/c.ass').endsWith("ass=filename='/tmp/c.ass',format=yuv420p[v]")).toBe(true)
+      expect(verticalFilter(layout, { subtitlesPath: '/tmp/c.ass' }).endsWith("ass=filename='/tmp/c.ass',format=yuv420p[v]")).toBe(true)
     }
   })
 })
 
 describe('verticalFilter: punch-in at the chat peak', () => {
   it('zooms in quickly at the peak second, before the subtitles are burned in', () => {
-    const filter = verticalFilter({ kind: 'blur' }, '/tmp/c.ass', 4.5)
+    const filter = verticalFilter({ kind: 'blur' }, { subtitlesPath: '/tmp/c.ass', peakSeconds: 4.5 })
 
     expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.08\*min\(1,max\(0,\(in\/30-4\.500\)/)
     expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('ass='))
@@ -133,14 +133,44 @@ describe('verticalFilter: punch-in at the chat peak', () => {
   })
 
   it('has no punch-in without a peak, and refuses a peak that is not a time', () => {
-    expect(verticalFilter({ kind: 'crop' }, '/tmp/c.ass')).not.toContain('zoompan')
-    expect(() => verticalFilter({ kind: 'crop' }, undefined, Number.NaN)).toThrow(/peak/i)
-    expect(() => verticalFilter({ kind: 'crop' }, undefined, -1)).toThrow(/peak/i)
+    expect(verticalFilter({ kind: 'crop' }, { subtitlesPath: '/tmp/c.ass' })).not.toContain('zoompan')
+    expect(() => verticalFilter({ kind: 'crop' }, { peakSeconds: Number.NaN })).toThrow(/peak/i)
+    expect(() => verticalFilter({ kind: 'crop' }, { peakSeconds: -1 })).toThrow(/peak/i)
   })
 
   it('passes the peak through verticalArgs', () => {
-    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, '/tmp/c.ass', 2)
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, { subtitlesPath: '/tmp/c.ass', peakSeconds: 2 })
     expect(args[args.indexOf('-filter_complex') + 1]).toContain('in/30-2.000')
+  })
+})
+
+describe('verticalFilter: loop ending', () => {
+  it('dissolves the last 0.35 s into the first frame, under the subtitles', () => {
+    const filter = verticalFilter({ kind: 'blur' }, { subtitlesPath: '/tmp/c.ass', loopDuration: 10 })
+
+    expect(filter).toContain('trim=end_frame=1')
+    expect(filter).toContain('[loopmain]tpad=stop_mode=clone:stop_duration=0.350[loopbody]')
+    expect(filter).toContain('xfade=transition=fade:duration=0.350:offset=9.650')
+    expect(filter.indexOf('xfade')).toBeLessThan(filter.indexOf('ass='))
+    expect(filter.endsWith(',format=yuv420p[v]')).toBe(true)
+  })
+
+  it('loops after the punch-in, so the replay starts on the plain frame', () => {
+    const filter = verticalFilter({ kind: 'crop' }, { peakSeconds: 2, loopDuration: 10 })
+    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('xfade'))
+  })
+
+  it('has no loop by default and refuses a clip too short to loop', () => {
+    expect(verticalFilter({ kind: 'crop' }, { subtitlesPath: '/tmp/c.ass' })).not.toContain('xfade')
+    expect(() => verticalFilter({ kind: 'crop' }, { loopDuration: Number.NaN })).toThrow(/loop/i)
+    expect(() => verticalFilter({ kind: 'crop' }, { loopDuration: 0.5 })).toThrow(/loop/i)
+  })
+
+  it('fades the audio out at the end and back in at the start, so the replay never clicks', () => {
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', { offset: 0, duration: 10 }, { loopDuration: 10 })
+    expect(args[args.indexOf('-af') + 1]).toBe('loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:d=0.080,afade=t=out:st=9.700:d=0.300')
+    const plain = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4')
+    expect(plain[plain.indexOf('-af') + 1]).toBe('loudnorm=I=-14:TP=-1.5:LRA=11')
   })
 })
 
@@ -184,7 +214,7 @@ describe('verticalArgs with a trim', () => {
 describe('verticalFilter with subtitles', () => {
   it('burns the ASS script in after the layout, before the pixel format', () => {
     for (const layout of [{ kind: 'blur' }, { kind: 'crop' }] as const) {
-      const filter = verticalFilter(layout, '/out/run-1/clip-01.ass')
+      const filter = verticalFilter(layout, { subtitlesPath: '/out/run-1/clip-01.ass' })
       expect(filter.endsWith("ass=filename='/out/run-1/clip-01.ass',format=yuv420p[v]")).toBe(true)
     }
   })
@@ -194,12 +224,12 @@ describe('verticalFilter with subtitles', () => {
   })
 
   it('refuses subtitle paths that could break out of the filter graph', () => {
-    expect(() => verticalFilter({ kind: 'blur' }, "/tmp/x',drawbox[v]")).toThrow(/subtitle path/i)
-    expect(() => verticalFilter({ kind: 'blur' }, 'C:/tmp/x.ass')).toThrow(/subtitle path/i)
+    expect(() => verticalFilter({ kind: 'blur' }, { subtitlesPath: "/tmp/x',drawbox[v]" })).toThrow(/subtitle path/i)
+    expect(() => verticalFilter({ kind: 'blur' }, { subtitlesPath: 'C:/tmp/x.ass' })).toThrow(/subtitle path/i)
   })
 
   it('passes the subtitles through verticalArgs', () => {
-    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, '/out/clip-01.ass')
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, { subtitlesPath: '/out/clip-01.ass' })
     expect(args[args.indexOf('-filter_complex') + 1]).toContain("ass=filename='/out/clip-01.ass'")
   })
 })

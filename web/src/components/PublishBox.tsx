@@ -19,7 +19,7 @@ interface PublishBoxProps {
 
 type Pending = 'save' | 'send' | 'suggest' | null
 
-/** Edits the caption (by hand or with Claude) and sends an approved, subtitled clip to the TikTok inbox as a draft. */
+/** Edits the caption (by hand or with the AI) and sends an approved, subtitled clip to the TikTok inbox as a draft. */
 export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }: PublishBoxProps) {
   const defaultCaption = buildCaption({ streamer })
   const savedCaption = clip.caption ?? defaultCaption
@@ -113,7 +113,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
           <div className="flex gap-1.5">
             <Button size="sm" disabled={pending !== null} onClick={suggest}>
               <Icon name="pen" />
-              {pending === 'suggest' ? 'Claude sta scrivendo…' : 'Proponi con Claude'}
+              {pending === 'suggest' ? 'L’AI sta scrivendo…' : 'Proponi con l’AI'}
             </Button>
             <Button size="sm" tone="quiet" onClick={copy}>
               <Icon name="copy" />
@@ -147,7 +147,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
         </div>
         <p aria-live="polite" className="flex min-h-5 items-center gap-1.5 text-xs text-go">
           {pending === 'suggest' ? (
-            <span className="text-ink-2">Claude sta scrivendo le proposte…</span>
+            <span className="text-ink-2">L’AI sta scrivendo le proposte…</span>
           ) : (
             flash && (
               <>
@@ -161,7 +161,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
 
       {options.length > 0 && (
         <fieldset className="space-y-1.5">
-          <legend className="mb-1.5 text-xs text-ink-2">Proposte di Claude: scegline una, poi ritoccala se vuoi</legend>
+          <legend className="mb-1.5 text-xs text-ink-2">Proposte dell’AI: scegline una, poi ritoccala se vuoi</legend>
           {options.map((option) => (
             <button
               key={option}

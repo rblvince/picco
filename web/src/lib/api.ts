@@ -65,7 +65,7 @@ export const api = {
   setCaption: (id: string, rank: number, caption: string | null) =>
     request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { caption }),
   suggestCaptions: (id: string, rank: number) => request<string[]>(`${run(id)}/clips/${rank}/captions`, 'POST', {}),
-  render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean }) =>
+  render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean; cuts: readonly { start: number; end: number }[] }) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', body),
   preview,
   listJobs: () => request<Job[]>('/jobs'),

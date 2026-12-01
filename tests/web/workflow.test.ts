@@ -25,6 +25,7 @@ const clip = (overrides: Partial<RunClip> = {}): RunClip => ({
   status: 'pending',
   layout: { kind: 'blur' },
   subtitles: false,
+  cuts: [],
   caption: null,
   file: 'clip-01.mp4',
   sourceFile: 'source-01.mp4',

@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type { z } from 'zod'
-import { captionDraftsSchema } from '../core/caption-draft.ts'
+import { CAPTION_SYSTEM as SYSTEM, captionDraftsSchema } from '../core/caption-draft.ts'
 import { HttpError } from '../server/errors.ts'
 import type { CaptionGenerator } from '../server/caption-writer.ts'
 
@@ -11,11 +11,6 @@ const MAX_TOKENS = 8000
 /** The panel waits on this call: fail fast instead of hanging on the SDK's long default timeout. */
 const TIMEOUT_MS = 30_000
 
-const SYSTEM = [
-  'Sei un social media editor italiano esperto di TikTok e clip di streamer Twitch.',
-  'Scrivi didascalie brevi, naturali, in italiano colloquiale, che spingono a commentare.',
-  'Non inventare fatti che la trascrizione o la chat non suggeriscono.',
-].join(' ')
 
 type ParseParams = Parameters<Anthropic['messages']['parse']>[0]
 

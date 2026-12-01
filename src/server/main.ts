@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { binaries, subtitleTools } from '../config.ts'
 import { runCommand } from '../infra/process.ts'
 import { anthropicParse, claudeCaptionGenerator } from '../infra/claude-captions.ts'
+import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator } from '../infra/gemini-captions.ts'
 import { createApp } from './app.ts'
 import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
@@ -44,11 +45,25 @@ function tiktokFeature(outputRoot: string, listenPort: number): TikTokFeature | 
   return { service, publisher }
 }
 
-/** Claude captions are optional: without ANTHROPIC_API_KEY the panel explains how to enable them. */
-function captionFeature(outputRoot: string): CaptionWriter | undefined {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  if (!apiKey) return undefined
-  return createCaptionWriter({ outputRoot, generate: claudeCaptionGenerator(anthropicParse(apiKey)) })
+interface CaptionFeature {
+  readonly writer: CaptionWriter
+  readonly provider: string
+}
+
+/**
+ * AI captions are optional: Gemini (free tier) when GEMINI_API_KEY is set, otherwise Claude with
+ * ANTHROPIC_API_KEY; without either the panel explains how to enable them.
+ */
+function captionFeature(outputRoot: string): CaptionFeature | undefined {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim()
+  if (geminiKey) {
+    const model = process.env.PICCO_GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL
+    const generate = geminiCaptionGenerator({ apiKey: geminiKey, model })
+    return { writer: createCaptionWriter({ outputRoot, generate }), provider: `Gemini (${model})` }
+  }
+  const claudeKey = process.env.ANTHROPIC_API_KEY?.trim()
+  if (!claudeKey) return undefined
+  return { writer: createCaptionWriter({ outputRoot, generate: claudeCaptionGenerator(anthropicParse(claudeKey)) }), provider: 'Claude' }
 }
 
 const outputRoot = resolve(process.env.PICCO_OUTPUT ?? 'output')
@@ -67,11 +82,11 @@ const app = createApp({
   logError,
   ...(existsSync(staticDir) && { staticDir }),
   ...(tiktok && { tiktok }),
-  ...(captions && { captions }),
+  ...(captions && { captions: captions.writer }),
 })
 
 app.listen(listenPort, HOST, () => {
   const tiktokState = tiktok ? 'TikTok ready' : 'TikTok not configured'
-  const captionState = captions ? 'Claude captions ready' : 'Claude captions not configured'
+  const captionState = captions ? `AI captions ready (${captions.provider})` : 'AI captions not configured'
   process.stdout.write(`Picco is running at http://localhost:${listenPort} (output: ${outputRoot}, ${tiktokState}, ${captionState})\n`)
 })

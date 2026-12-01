@@ -26,7 +26,7 @@ export interface AppDeps {
   /** Built web app to serve; omitted in development (Vite serves it). */
   readonly staticDir?: string
   readonly logError?: (error: unknown) => void
-  /** Present only when ANTHROPIC_API_KEY is configured. */
+  /** Present only when GEMINI_API_KEY or ANTHROPIC_API_KEY is configured. */
   readonly captions?: CaptionWriter
   /** Present only when TikTok credentials are configured. */
   readonly tiktok?: TikTokFeature
@@ -95,7 +95,7 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
 
   api.post('/runs/:id/clips/:rank/captions', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
-    if (!deps.captions) throw new HttpError(503, 'Didascalie con Claude non configurate: aggiungi ANTHROPIC_API_KEY in .env e riavvia Picco')
+    if (!deps.captions) throw new HttpError(503, 'Didascalie AI non configurate: aggiungi GEMINI_API_KEY (gratuita) in .env e riavvia Picco')
     ok(res, await deps.captions.suggest(req.params.id, rank))
   })
 

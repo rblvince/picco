@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import type { Span } from '../core/cuts.ts'
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
@@ -40,6 +41,7 @@ const clipEditSchema = z.object({
   start: z.number().optional(),
   end: z.number().optional(),
   subtitles: z.boolean().optional(),
+  cuts: z.array(z.object({ start: z.number(), end: z.number() })).optional(),
   /** null restores the default caption. */
   caption: z.string().max(MAX_CAPTION_LENGTH).nullable().optional(),
 })
@@ -72,6 +74,8 @@ export interface RunClip {
   readonly layout: Layout | null
   /** Whether the final file has burned-in captions. */
   readonly subtitles: boolean
+  /** Parts removed from the range at the last render, in VOD seconds. */
+  readonly cuts: readonly Span[]
   /** Caption saved for TikTok, null when the default one is used. */
   readonly caption: string | null
   /** Basename of the clip to publish, null when the run was analysis-only. */
@@ -146,6 +150,7 @@ async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout
     status: edit?.status ?? 'pending',
     layout: edit?.layout === undefined ? runLayout : edit.layout,
     subtitles: edit?.subtitles ?? false,
+    cuts: edit?.cuts ?? [],
     caption: edit?.caption ?? null,
     file,
     sourceFile,

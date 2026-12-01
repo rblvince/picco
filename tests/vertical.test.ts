@@ -233,3 +233,30 @@ describe('verticalFilter with subtitles', () => {
     expect(args[args.indexOf('-filter_complex') + 1]).toContain("ass=filename='/out/clip-01.ass'")
   })
 })
+
+describe('cuts', () => {
+  const keep = [{ start: 0, end: 10 }, { start: 14, end: 20 }]
+  const args = verticalArgs('in.mp4', { kind: 'blur' }, 'out.mp4', { offset: 5, duration: 20 }, { keep, loopDuration: 16 })
+  const filter = args[args.indexOf('-filter_complex') + 1] ?? ''
+
+  it('joins the kept parts of video and audio before the layout', () => {
+    expect(filter).toContain('[0:v]trim=start=0.000:end=10.000,setpts=PTS-STARTPTS[k0v]')
+    expect(filter).toContain('[0:a]atrim=start=14.000:end=20.000,asetpts=PTS-STARTPTS[k1a]')
+    expect(filter).toContain('[k0v][k0a][k1v][k1a]concat=n=2:v=1:a=1[cutv][cuta]')
+    expect(filter).toContain('[cutv]split=2[bg][fg]')
+    expect(filter).not.toMatch(/\[0:v\]split/)
+  })
+
+  it('finishes the joined audio inside the graph', () => {
+    expect(filter).toMatch(/\[cuta\]loudnorm=I=-14:TP=-1\.5:LRA=11,afade=t=in:d=0\.080,afade=t=out:st=15\.700:d=0\.300\[a\]$/)
+    expect(args).toContain('[a]')
+    expect(args).not.toContain('0:a?')
+    expect(args).not.toContain('-af')
+  })
+
+  it('leaves the plain render untouched without cuts', () => {
+    const plain = verticalArgs('in.mp4', { kind: 'blur' }, 'out.mp4', { offset: 5, duration: 20 }, { keep: [] })
+    expect(plain).toContain('0:a?')
+    expect(plain.join(' ')).not.toContain('concat')
+  })
+})

@@ -17,6 +17,13 @@ export const captionDraftSchema = z.object({
 })
 export type CaptionDraft = z.infer<typeof captionDraftSchema>
 
+/** The editor brief every caption model receives. */
+export const CAPTION_SYSTEM = [
+  'Sei un social media editor italiano esperto di TikTok e clip di streamer Twitch.',
+  'Scrivi didascalie brevi, naturali, in italiano colloquiale, che spingono a commentare.',
+  'Non inventare fatti che la trascrizione o la chat non suggeriscono.',
+].join(' ')
+
 export const captionDraftsSchema = z.object({ options: z.array(captionDraftSchema).length(3) })
 
 export interface CaptionContext {

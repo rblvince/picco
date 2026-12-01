@@ -1,4 +1,5 @@
 import { FRAME_H, FRAME_W } from '../core/ass.ts'
+import type { Span } from '../core/cuts.ts'
 /** A rectangle expressed as fractions (0–1) of the source frame. */
 export interface Region {
   readonly x: number
@@ -153,11 +154,26 @@ export interface VerticalExtras {
   readonly peakSeconds?: number
   /** Length of the rendered clip in seconds; when set, the ending loops back to the start. */
   readonly loopDuration?: number
+  /** Parts of the (trimmed) input to keep, in seconds from its start; empty or missing keeps it all. */
+  readonly keep?: readonly Span[]
+}
+
+const hasCuts = (keep: readonly Span[] | undefined): keep is readonly Span[] => keep !== undefined && keep.length > 0
+
+/** Trims every kept part of video and audio and joins them into [cutv][cuta]. */
+function concatHead(keep: readonly Span[]): string {
+  const range = ({ start, end }: Span): string => `start=${start.toFixed(3)}:end=${end.toFixed(3)}`
+  const parts = keep.flatMap((span, i) => [
+    `[0:v]trim=${range(span)},setpts=PTS-STARTPTS[k${i}v]`,
+    `[0:a]atrim=${range(span)},asetpts=PTS-STARTPTS[k${i}a]`,
+  ])
+  const inputs = keep.map((_, i) => `[k${i}v][k${i}a]`).join('')
+  return [...parts, `${inputs}concat=n=${keep.length}:v=1:a=1[cutv][cuta]`].join(';')
 }
 
 export function verticalFilter(layout: Layout, extras: VerticalExtras = {}): string {
-  const { subtitlesPath, peakSeconds, loopDuration } = extras
-  const graph = layoutFilter(layout)
+  const { subtitlesPath, peakSeconds, loopDuration, keep } = extras
+  const graph = hasCuts(keep) ? `${concatHead(keep)};${layoutFilter(layout).replaceAll('[0:v]', '[cutv]')}` : layoutFilter(layout)
   const steps = [
     ...(peakSeconds === undefined ? [] : [punchFilter(peakSeconds)]),
     ...(loopDuration === undefined ? [] : [loopTail(loopDuration)]),
@@ -278,24 +294,26 @@ export function verticalArgs(
   trim?: Trim,
   extras: VerticalExtras = {},
 ): string[] {
+  const cut = hasCuts(extras.keep)
+  const video = verticalFilter(layout, extras)
+  const audio = audioFilter(extras.loopDuration)
   return [
     '-hide_banner',
     '-y',
     ...trimInput(inputPath, trim),
     '-filter_complex',
-    verticalFilter(layout, extras),
+    cut ? `${video};[cuta]${audio}[a]` : video,
     '-map',
     '[v]',
     '-map',
-    '0:a?',
+    cut ? '[a]' : '0:a?',
     '-c:v',
     'libx264',
     '-preset',
     'medium',
     '-crf',
     '20',
-    '-af',
-    audioFilter(extras.loopDuration),
+    ...(cut ? [] : ['-af', audio]),
     '-ar',
     '48000',
     '-c:a',

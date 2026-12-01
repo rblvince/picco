@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { cutTouches, keptSpans, spansDuration, type Span } from '../../../src/core/cuts.ts'
 import { api, errorMessage, mediaUrl, type LayoutInput, type PublishJob, type RunClip } from '../lib/api.ts'
 import { MIN_CLIP_SECONDS, layoutInput, usesCam, type LayoutKind } from '../lib/labels.ts'
 import { DEFAULT_FACECAM, type Region } from '../lib/region.ts'
@@ -31,6 +32,8 @@ export interface Draft {
   readonly cam: Region
   readonly range: TrimRange
   readonly subtitles: boolean
+  /** Parts removed from the range, in VOD seconds. */
+  readonly cuts: readonly Span[]
 }
 
 const draftOf = (clip: RunClip): Draft => ({
@@ -38,6 +41,7 @@ const draftOf = (clip: RunClip): Draft => ({
   cam: clip.layout && 'cam' in clip.layout ? clip.layout.cam : DEFAULT_FACECAM,
   range: { start: clip.start, end: clip.end },
   subtitles: true,
+  cuts: clip.cuts,
 })
 
 /** Typing targets and media players keep their own keys; shortcuts never fire there or with a modifier held. */
@@ -64,7 +68,9 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
   const view: Step = stepAvailable(step, clip) ? step : 'review'
   const flags = clipFlags(clip, job)
   const limits: TrimLimits = { min: clip.sourceStart, max: clip.sourceEnd, minLength: MIN_CLIP_SECONDS }
-  const length = draft.range.end - draft.range.start
+  const canCut = draft.kind !== 'none'
+  const activeCuts = canCut ? draft.cuts : []
+  const length = spansDuration(keptSpans(draft.range.start, draft.range.end, activeCuts))
   const initial = draftOf(clip)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const trimming = view === 'trim' && clip.sourceFile !== null
@@ -96,6 +102,7 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
         start: draft.range.start,
         end: draft.range.end,
         subtitles: draft.kind !== 'none' && draft.subtitles,
+        cuts: activeCuts.filter((cut) => cutTouches(cut, draft.range.start, draft.range.end)),
       })
       setBusy(false)
       onChange(saved)
@@ -202,7 +209,7 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
           <div className="grid aspect-video place-items-center rounded-[6px] bg-hall-2 text-sm text-ink-3">Clip non tagliata (solo analisi).</div>
         )}
 
-        {trimming && <TrimStrip range={draft.range} limits={limits} peakAt={clip.peakAt} disabled={locked} onChange={changeRange} />}
+        {trimming && <TrimStrip range={draft.range} limits={limits} peakAt={clip.peakAt} disabled={locked} onChange={changeRange} cuts={draft.cuts} canCut={canCut} onCuts={(cuts) => setDraft((current) => ({ ...current, cuts }))} />}
       </section>
 
       <section aria-label="Passi della clip" className="space-y-5 xl:sticky xl:top-[7.5rem] xl:self-start">

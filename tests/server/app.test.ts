@@ -79,7 +79,7 @@ describe('HTTP API', () => {
     expect(cleared.body.data.caption).toBeNull()
   })
 
-  it('proposes captions with Claude when configured, and explains how to configure it otherwise', async () => {
+  it('proposes AI captions when configured, and explains how to configure it otherwise', async () => {
     const suggest = vi.fn(async () => ['uno', 'due', 'tre'])
     const withClaude = createApp({ outputRoot: root, jobs, render, captions: { suggest } })
     const res = await request(withClaude).post('/api/runs/run1/clips/1/captions').send({}).expect(200)
@@ -87,7 +87,7 @@ describe('HTTP API', () => {
     expect(suggest).toHaveBeenCalledWith('run1', 1)
 
     const missing = await request(app()).post('/api/runs/run1/clips/1/captions').send({}).expect(503)
-    expect(missing.body.error).toMatch(/ANTHROPIC_API_KEY/)
+    expect(missing.body.error).toMatch(/GEMINI_API_KEY/)
   })
 
   it('requires JSON bodies on writes, so plain HTML forms cannot trigger them', async () => {
@@ -111,6 +111,7 @@ describe('HTTP API', () => {
       start: 10,
       end: 40,
       subtitles: false,
+      cuts: [],
     })
   })
 
@@ -159,10 +160,10 @@ describe('HTTP API', () => {
 
     await request(app())
       .post('/api/runs/run1/clips/1/render')
-      .send({ layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true })
+      .send({ layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true, cuts: [] })
       .expect(200)
 
-    expect(render).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true })
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true, cuts: [] })
   })
 
   it('refuses a second render of the same clip while the first is running', async () => {
@@ -200,10 +201,22 @@ describe('HTTP API', () => {
     expect(after.body.data.clips[0].rendering).toBe(false)
   })
 
+  it('validates the cuts of a render request', async () => {
+    render.mockResolvedValue({ rank: 1 })
+    const body = { layout: { kind: 'blur' }, start: 10, end: 40 }
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: [{ start: 12, end: 15 }] })
+    expect(render).toHaveBeenCalledWith('run1', 1, { ...body, subtitles: false, cuts: [{ start: 12, end: 15 }] })
+
+    const backwards = await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: [{ start: 15, end: 12 }] })
+    expect(backwards.status).toBe(400)
+    const tooMany = Array.from({ length: 21 }, (_, i) => ({ start: 10 + i, end: 10.5 + i }))
+    expect((await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: tooMany })).status).toBe(400)
+  })
+
   it('maps layout none to a horizontal render and rejects regions outside the frame', async () => {
     render.mockResolvedValue({ rank: 1 })
     await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'none' }, start: 1, end: 9 })
-    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9, subtitles: false })
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9, subtitles: false, cuts: [] })
 
     await request(app())
       .post('/api/runs/run1/clips/1/render')

@@ -62,12 +62,24 @@ export const reviewBodySchema = z
   .strict()
   .refine((body) => body.status !== undefined || body.caption !== undefined, { message: 'Nothing to update' })
 
+/** Parts to remove from the clip, in VOD seconds. */
+export const MAX_CUTS = 20
+export const cutsSchema = z
+  .array(
+    z
+      .object({ start: z.number().nonnegative(), end: z.number().positive() })
+      .strict()
+      .refine((cut) => cut.end > cut.start, { message: 'a cut must end after it starts' }),
+  )
+  .max(MAX_CUTS)
+
 export const renderBodySchema = z
   .object({
     layout: layoutInputSchema,
     start: z.number().nonnegative(),
     end: z.number().positive(),
     subtitles: z.boolean().default(false),
+    cuts: cutsSchema.default([]),
   })
   .refine((body) => body.end > body.start, { message: 'end must be after start' })
 

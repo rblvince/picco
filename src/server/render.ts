@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { access, copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { heatLevels, hookText, type Signature } from '../core/signature.ts'
-import { buildAss, clipWords, groupCues } from '../core/subtitles.ts'
+import { keptSpans, shiftSpans, spansDuration, toOutputTime, type Span } from '../core/cuts.ts'
+import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
+import { buildAss, groupCues, wordsInSpans } from '../core/subtitles.ts'
 import { ffmpegCutArgs } from '../infra/media.ts'
 import type { CommandRunner } from '../infra/process.ts'
 import { isSafeSubtitlePath, previewArgs, verticalArgs, type Layout, type Trim } from '../infra/vertical.ts'
@@ -21,6 +22,8 @@ export interface RenderRequest {
   readonly end: number
   /** Burn word-by-word captions transcribed from the source (9:16 layouts only). */
   readonly subtitles?: boolean
+  /** Parts to remove from the range, in VOD seconds (9:16 layouts only). */
+  readonly cuts?: readonly Span[]
 }
 
 export interface RenderDeps {
@@ -35,6 +38,19 @@ function assertRange(clip: RunClip, { start, end }: RenderRequest): void {
     throw new HttpError(400, `The range must stay inside ${clip.sourceStart}s – ${clip.sourceEnd}s`)
   }
   if (end - start < MIN_CLIP_SECONDS) throw new HttpError(400, `A clip must last at least ${MIN_CLIP_SECONDS}s`)
+}
+
+const cutsOf = (request: RenderRequest): readonly Span[] => request.cuts ?? []
+
+/** The parts of the range that end up in the render, in VOD seconds. */
+const keptOf = (request: RenderRequest): Span[] => keptSpans(request.start, request.end, cutsOf(request))
+
+function assertCuts(request: RenderRequest): void {
+  if (cutsOf(request).length === 0) return
+  if (!request.layout) throw new HttpError(400, 'Cuts need a 9:16 layout')
+  if (spansDuration(keptOf(request)) < MIN_CLIP_SECONDS) {
+    throw new HttpError(400, `After the cuts a clip must still last at least ${MIN_CLIP_SECONDS}s`)
+  }
 }
 
 function assertSubtitles(request: RenderRequest, deps: RenderDeps): void {
@@ -68,26 +84,24 @@ const trimOf = (request: RenderRequest, clip: RunClip): Trim => ({
   duration: request.end - request.start,
 })
 
-/** The chat peak in seconds from the start of the rendered range, or null when the trim left it out. */
-function peakInClip(request: RenderRequest, clip: RunClip): number | null {
-  const peak = clip.peakAt - request.start
-  return peak >= 0 && peak < request.end - request.start ? peak : null
-}
+/** The chat peak in seconds from the start of the edited clip, or null when the trim or a cut left it out. */
+const peakInClip = (request: RenderRequest, clip: RunClip): number | null => toOutputTime(clip.peakAt, keptOf(request))
 
 /** The Picco signature rides with the subtitles: both are what a clip needs for TikTok. */
 function signatureOf(run: RunDetail, clip: RunClip, request: RenderRequest): Signature {
-  const { duration } = trimOf(request, clip)
   return {
     hook: hookText(clip.caption),
     peakSeconds: peakInClip(request, clip),
-    heat: heatLevels(run.buckets, run.bucketSeconds, request.start, duration),
+    heat: heatInSpans(run.buckets, run.bucketSeconds, keptOf(request)),
   }
 }
 
 function renderArgs(source: string, request: RenderRequest, clip: RunClip, output: string, ass?: string): string[] {
   const trim = trimOf(request, clip)
   const peak = ass ? (peakInClip(request, clip) ?? undefined) : undefined
-  const extras = { subtitlesPath: ass, peakSeconds: peak, loopDuration: ass ? trim.duration : undefined }
+  const keep = cutsOf(request).length > 0 ? shiftSpans(keptOf(request), -request.start) : undefined
+  const loopDuration = ass ? spansDuration(keptOf(request)) : undefined
+  const extras = { subtitlesPath: ass, peakSeconds: peak, loopDuration, keep }
   if (request.layout) return verticalArgs(source, request.layout, output, trim, extras)
   const { offset, duration } = trim
   return ffmpegCutArgs(source, { start: offset, end: offset + duration, peakAt: offset, score: clip.score }, output)
@@ -104,8 +118,9 @@ async function writeSubtitles(
   deps: RenderDeps,
 ): Promise<void> {
   const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...tools, ffmpeg: deps.ffmpeg, run: deps.run })
-  const { offset, duration } = trimOf(request, clip)
-  await writeFile(assPath, buildAss(groupCues(clipWords(words, offset, duration)), { durationSeconds: duration, signature }))
+  const kept = keptOf(request)
+  const cues = groupCues(wordsInSpans(words, shiftSpans(kept, -clip.sourceStart)))
+  await writeFile(assPath, buildAss(cues, { durationSeconds: spansDuration(kept), signature }))
 }
 
 /** Re-renders one clip from its horizontal source, replacing the final file only on success. */
@@ -123,6 +138,7 @@ export async function renderClip(
   if (!clip.file) throw new HttpError(409, `Clip ${rank} was never cut, nothing to render`)
   assertRange(clip, request)
   assertSubtitles(request, deps)
+  assertCuts(request)
 
   const source = await ensureSource(dir, clip, clip.file)
   const tmpBase = join(dir, `${clip.file.replace(/\.mp4$/, '')}.render-${randomUUID().slice(0, 8)}`)
@@ -140,7 +156,8 @@ export async function renderClip(
     if (ass) await rm(ass, { force: true })
   }
   const subtitles = request.subtitles ?? false
-  return updateClipEdit(root, id, rank, { layout: request.layout, start: request.start, end: request.end, subtitles })
+  const cuts = [...cutsOf(request)]
+  return updateClipEdit(root, id, rank, { layout: request.layout, start: request.start, end: request.end, subtitles, cuts })
 }
 
 export interface PreviewRequest {

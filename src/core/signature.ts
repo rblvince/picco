@@ -1,4 +1,5 @@
 import { dialogue, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, rect, sanitizeAssText } from './ass.ts'
+import { spanOffsets, type Span } from './cuts.ts'
 import type { Bucket } from './types.ts'
 
 /**
@@ -127,4 +128,12 @@ const STRONG_AFTER = 1.5
 export function isStrongWord(word: { readonly text: string; readonly start: number }, peak: number | null): boolean {
   if (word.text.endsWith('!')) return true
   return peak !== null && word.start >= peak - STRONG_BEFORE && word.start <= peak + STRONG_AFTER
+}
+
+/** Chat heat of each kept span, laid end to end on the edited clip. */
+export function heatInSpans(buckets: readonly Pick<Bucket, 'start' | 'messages'>[], bucketSeconds: number, spans: readonly Span[]): HeatLevel[] {
+  const offsets = spanOffsets(spans)
+  return spans.flatMap((span, index) =>
+    heatLevels(buckets, bucketSeconds, span.start, span.end - span.start).map((heat) => ({ ...heat, at: heat.at + (offsets[index] as number) })),
+  )
 }

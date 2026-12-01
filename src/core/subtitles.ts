@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { spanOffsets, type Span } from './cuts.ts'
 import { formatAssTime, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, sanitizeAssText } from './ass.ts'
 import { isStrongWord, SIGNATURE_STYLES, signatureLines, type Signature } from './signature.ts'
 
@@ -150,4 +151,16 @@ export function buildAss(cues: readonly Cue[], options: AssOptions = {}): string
   const signature = duration ? options.signature : undefined
   const marks = signature && duration ? signatureLines(signature, duration) : []
   return [HEADER, ...bar, ...marks, ...cues.flatMap((cue) => cueLines(cue, signature)), ''].join('\n')
+}
+
+/** Words spoken inside the kept spans, re-timed on the edited clip where the cut parts no longer exist. */
+export function wordsInSpans(words: readonly Word[], spans: readonly Span[]): Word[] {
+  const offsets = spanOffsets(spans)
+  return spans.flatMap((span, index) =>
+    clipWords(words, span.start, span.end - span.start).map((word) => ({
+      ...word,
+      start: toMs(word.start + (offsets[index] as number)),
+      end: toMs(word.end + (offsets[index] as number)),
+    })),
+  )
 }

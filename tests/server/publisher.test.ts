@@ -88,7 +88,7 @@ describe('publisher', () => {
     expect(await settled(publisher, job.id)).toMatchObject({
       state: 'failed',
       publishId: null,
-      error: expect.stringMatching(/spam_risk_too_many_pending_share/),
+      error: expect.stringMatching(/troppe bozze in attesa.*spam_risk_too_many_pending_share/s),
     })
   })
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { TikTokError } from '../infra/tiktok/http.ts'
 import { open, stat } from 'node:fs/promises'
 import { buildCaption } from '../core/caption.ts'
 import type { HttpDeps } from '../infra/tiktok/http.ts'
@@ -66,7 +67,19 @@ export async function fileVideoSource(path: string): Promise<VideoSource> {
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** TikTok codes the creator can act on, explained in Italian; the raw code stays at the end for support. */
+const TIKTOK_HINTS: Readonly<Record<string, string>> = {
+  spam_risk_too_many_pending_share:
+    'Su TikTok ci sono troppe bozze in attesa: apri l’app, vai nelle notifiche della inbox e pubblica o elimina le bozze inviate da Picco, poi riprova (il limite si azzera anche entro 24 ore).',
+  spam_risk_too_many_posts: 'Hai raggiunto il limite giornaliero di post di TikTok: riprova domani.',
+  spam_risk_user_banned_from_posting: 'TikTok ha sospeso la pubblicazione per questo account: controlla l’app.',
+  access_token_invalid: 'Il collegamento a TikTok è scaduto: scollega e ricollega l’account.',
+}
+
+function message(error: unknown): string {
+  if (error instanceof TikTokError && TIKTOK_HINTS[error.code]) return `${TIKTOK_HINTS[error.code]} (${error.code})`
+  return error instanceof Error ? error.message : String(error)
+}
 
 export function createPublisher(deps: PublisherDeps): Publisher {
   const sleep = deps.sleep ?? defaultSleep

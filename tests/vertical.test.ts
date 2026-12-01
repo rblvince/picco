@@ -123,6 +123,27 @@ describe('verticalFilter: new layouts', () => {
   })
 })
 
+describe('verticalFilter: punch-in at the chat peak', () => {
+  it('zooms in quickly at the peak second, before the subtitles are burned in', () => {
+    const filter = verticalFilter({ kind: 'blur' }, '/tmp/c.ass', 4.5)
+
+    expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.08\*min\(1,max\(0,\(in\/30-4\.500\)/)
+    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('ass='))
+    expect(filter.endsWith(',format=yuv420p[v]')).toBe(true)
+  })
+
+  it('has no punch-in without a peak, and refuses a peak that is not a time', () => {
+    expect(verticalFilter({ kind: 'crop' }, '/tmp/c.ass')).not.toContain('zoompan')
+    expect(() => verticalFilter({ kind: 'crop' }, undefined, Number.NaN)).toThrow(/peak/i)
+    expect(() => verticalFilter({ kind: 'crop' }, undefined, -1)).toThrow(/peak/i)
+  })
+
+  it('passes the peak through verticalArgs', () => {
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, '/tmp/c.ass', 2)
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('in/30-2.000')
+  })
+})
+
 describe('previewArgs', () => {
   it('renders a single frame at the requested second, without audio', () => {
     const args = previewArgs('/in/src.mp4', { kind: 'zoom' }, '/out/p.jpg', 3.25)

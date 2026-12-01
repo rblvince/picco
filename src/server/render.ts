@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { access, copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { heatLevels, hookText, type Signature } from '../core/signature.ts'
 import { buildAss, clipWords, groupCues } from '../core/subtitles.ts'
 import { ffmpegCutArgs } from '../infra/media.ts'
 import type { CommandRunner } from '../infra/process.ts'
 import { isSafeSubtitlePath, previewArgs, verticalArgs, type Layout, type Trim } from '../infra/vertical.ts'
 import { transcribeClip, type SubtitleTools } from '../infra/whisper.ts'
 import { HttpError } from './errors.ts'
-import { getRun, runDir, updateClipEdit, type RunClip } from './runs.ts'
+import { getRun, runDir, updateClipEdit, type RunClip, type RunDetail } from './runs.ts'
 
 export const MIN_CLIP_SECONDS = 5
 const EPSILON = 1e-6
@@ -67,9 +68,26 @@ const trimOf = (request: RenderRequest, clip: RunClip): Trim => ({
   duration: request.end - request.start,
 })
 
+/** The chat peak in seconds from the start of the rendered range, or null when the trim left it out. */
+function peakInClip(request: RenderRequest, clip: RunClip): number | null {
+  const peak = clip.peakAt - request.start
+  return peak >= 0 && peak < request.end - request.start ? peak : null
+}
+
+/** The Picco signature rides with the subtitles: both are what a clip needs for TikTok. */
+function signatureOf(run: RunDetail, clip: RunClip, request: RenderRequest): Signature {
+  const { duration } = trimOf(request, clip)
+  return {
+    hook: hookText(clip.caption),
+    peakSeconds: peakInClip(request, clip),
+    heat: heatLevels(run.buckets, run.bucketSeconds, request.start, duration),
+  }
+}
+
 function renderArgs(source: string, request: RenderRequest, clip: RunClip, output: string, ass?: string): string[] {
   const trim = trimOf(request, clip)
-  if (request.layout) return verticalArgs(source, request.layout, output, trim, ass)
+  const peak = ass ? (peakInClip(request, clip) ?? undefined) : undefined
+  if (request.layout) return verticalArgs(source, request.layout, output, trim, ass, peak)
   const { offset, duration } = trim
   return ffmpegCutArgs(source, { start: offset, end: offset + duration, peakAt: offset, score: clip.score }, output)
 }
@@ -80,12 +98,13 @@ async function writeSubtitles(
   request: RenderRequest,
   clip: RunClip,
   assPath: string,
+  signature: Signature,
   tools: SubtitleTools,
   deps: RenderDeps,
 ): Promise<void> {
   const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...tools, ffmpeg: deps.ffmpeg, run: deps.run })
   const { offset, duration } = trimOf(request, clip)
-  await writeFile(assPath, buildAss(groupCues(clipWords(words, offset, duration)), { durationSeconds: duration }))
+  await writeFile(assPath, buildAss(groupCues(clipWords(words, offset, duration)), { durationSeconds: duration, signature }))
 }
 
 /** Re-renders one clip from its horizontal source, replacing the final file only on success. */
@@ -97,7 +116,8 @@ export async function renderClip(
   deps: RenderDeps,
 ): Promise<RunClip> {
   const dir = runDir(root, id)
-  const clip = (await getRun(root, id)).clips.find((c) => c.rank === rank)
+  const run = await getRun(root, id)
+  const clip = run.clips.find((c) => c.rank === rank)
   if (!clip) throw new HttpError(404, `Clip ${rank} not found in run ${id}`)
   if (!clip.file) throw new HttpError(409, `Clip ${rank} was never cut, nothing to render`)
   assertRange(clip, request)
@@ -109,7 +129,7 @@ export async function renderClip(
   const tools = request.subtitles ? deps.subtitles : null
   const ass = tools ? subtitleScriptPath() : undefined
   try {
-    if (tools && ass) await writeSubtitles(source, request, clip, ass, tools, deps)
+    if (tools && ass) await writeSubtitles(source, request, clip, ass, signatureOf(run, clip, request), tools, deps)
     await deps.run(deps.ffmpeg, renderArgs(source, request, clip, tmp, ass))
     await rename(tmp, join(dir, clip.file))
   } catch (error: unknown) {

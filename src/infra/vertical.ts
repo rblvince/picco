@@ -1,3 +1,4 @@
+import { FRAME_H, FRAME_W } from '../core/ass.ts'
 /** A rectangle expressed as fractions (0–1) of the source frame. */
 export interface Region {
   readonly x: number
@@ -93,11 +94,39 @@ function subtitleFilter(path: string): string {
   return `ass=filename='${path}'`
 }
 
-/** The layout graph; with `subtitlesPath`, the ASS script is burned in after the layout. */
-export function verticalFilter(layout: Layout, subtitlesPath?: string): string {
+/** Punch-in at the chat peak: +8% in 0.12 s, held for half a second, eased back out over 0.5 s. */
+const PUNCH_ZOOM = 0.08
+const PUNCH_IN_SECONDS = 0.12
+const PUNCH_HOLD_SECONDS = 0.5
+const PUNCH_OUT_SECONDS = 0.5
+const PUNCH_FPS = 30
+
+/**
+ * zoompan keeps the 1080x1920 size while zooming. fps comes first, so the input frame number divided by
+ * the frame rate is the clip time (`in` exists in every ffmpeg, unlike the newer `it`).
+ */
+function punchFilter(peakSeconds: number): string {
+  if (!Number.isFinite(peakSeconds) || peakSeconds < 0) throw new Error(`Invalid peak time "${peakSeconds}"`)
+  const p = peakSeconds.toFixed(3)
+  const time = `in/${PUNCH_FPS}`
+  const rise = `min(1,max(0,(${time}-${p})/${PUNCH_IN_SECONDS}))`
+  const fall = `min(1,max(0,1-(${time}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`
+  const zoom = `1+${PUNCH_ZOOM}*${rise}*${fall}`
+  return `fps=${PUNCH_FPS},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${FRAME_W}x${FRAME_H}:fps=${PUNCH_FPS}`
+}
+
+/**
+ * The layout graph; with `subtitlesPath`, the ASS script is burned in after the layout, and with
+ * `peakSeconds` (seconds into the rendered clip) the frame punches in at the chat peak, under the subtitles.
+ */
+export function verticalFilter(layout: Layout, subtitlesPath?: string, peakSeconds?: number): string {
   const graph = layoutFilter(layout)
-  if (subtitlesPath === undefined) return graph
-  return `${graph.slice(0, -LAYOUT_TAIL.length)},${subtitleFilter(subtitlesPath)}${LAYOUT_TAIL}`
+  const extras = [
+    ...(peakSeconds === undefined ? [] : [punchFilter(peakSeconds)]),
+    ...(subtitlesPath === undefined ? [] : [subtitleFilter(subtitlesPath)]),
+  ]
+  if (extras.length === 0) return graph
+  return `${graph.slice(0, -LAYOUT_TAIL.length)},${extras.join(',')}${LAYOUT_TAIL}`
 }
 
 const regionCrop = ({ x, y, width, height }: Region): string =>
@@ -202,13 +231,14 @@ export function verticalArgs(
   outputPath: string,
   trim?: Trim,
   subtitlesPath?: string,
+  peakSeconds?: number,
 ): string[] {
   return [
     '-hide_banner',
     '-y',
     ...trimInput(inputPath, trim),
     '-filter_complex',
-    verticalFilter(layout, subtitlesPath),
+    verticalFilter(layout, subtitlesPath, peakSeconds),
     '-map',
     '[v]',
     '-map',

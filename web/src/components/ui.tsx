@@ -5,8 +5,8 @@ type Tone = 'primary' | 'neutral' | 'good' | 'bad'
 const TONES: Record<Tone, string> = {
   primary: 'bg-peak text-zinc-950 hover:brightness-110',
   neutral: 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-  good: 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 aria-pressed:bg-emerald-500 aria-pressed:text-zinc-950',
-  bad: 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 aria-pressed:bg-rose-500 aria-pressed:text-zinc-950',
+  good: 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 aria-pressed:bg-emerald-500 aria-pressed:text-emerald-950',
+  bad: 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 aria-pressed:bg-rose-500 aria-pressed:text-rose-950',
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

@@ -42,9 +42,9 @@ export function Home() {
       </div>
       <Panel title="Analisi salvate">
         {runs.error && <ErrorNote>{runs.error}</ErrorNote>}
-        {runs.loading && !runs.data && <p className="text-sm text-zinc-500">Caricamento…</p>}
+        {runs.loading && !runs.data && <p className="text-sm text-zinc-400">Caricamento…</p>}
         {runs.data?.length === 0 && (
-          <p className="text-sm text-zinc-500">
+          <p className="text-sm text-zinc-400">
             Nessuna analisi ancora. Incolli il link di un VOD Twitch per iniziare.
           </p>
         )}
@@ -54,7 +54,7 @@ export function Home() {
               <a href={runHref(run.id)} className="flex items-center gap-4 py-3 transition hover:text-peak">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{run.streamer ?? 'Streamer sconosciuto'}</p>
-                  <p className="truncate font-mono text-xs text-zinc-500">{run.id}</p>
+                  <p className="truncate font-mono text-xs text-zinc-400">{run.id}</p>
                 </div>
                 <div className="text-right text-xs text-zinc-400 tabular-nums">
                   <p>{formatClock(run.durationSeconds)} di live</p>
@@ -106,7 +106,7 @@ function NewRunForm({ onStarted, disabled }: NewRunFormProps) {
           value={vod}
           onChange={(e) => setVod(e.target.value)}
           placeholder="https://www.twitch.tv/videos/2001234567"
-          className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-peak"
+          className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:border-peak focus-visible:outline-offset-0"
         />
       </label>
       <label className="block space-y-1.5">

@@ -37,13 +37,13 @@ export function ActivityChart({ run }: { readonly run: RunDetail }) {
             x={(i / TICKS) * WIDTH}
             y={HEIGHT + 16}
             textAnchor={i === 0 ? 'start' : i === TICKS ? 'end' : 'middle'}
-            className="fill-zinc-500 text-[11px] tabular-nums"
+            className="fill-zinc-400 text-[11px] tabular-nums"
           >
             {formatClock(t)}
           </text>
         ))}
       </svg>
-      <figcaption className="mt-2 text-xs text-zinc-500">
+      <figcaption className="mt-2 text-xs text-zinc-400">
         Chatter unici + messaggi di hype ogni {run.bucketSeconds}s. Le bande rosa sono le clip.
       </figcaption>
     </figure>

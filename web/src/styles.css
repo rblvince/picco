@@ -3,9 +3,22 @@
 @theme {
   --color-peak: oklch(0.72 0.19 350);
   --color-peak-dim: oklch(0.45 0.14 350);
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
   color-scheme: dark;
+  caret-color: var(--color-peak);
+}
+
+::selection {
+  background: oklch(0.72 0.19 350 / 0.35);
+}
+
+/* One visible keyboard focus for every control. In the base layer, so utilities such as outline-none override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-peak);
+    outline-offset: 2px;
+  }
 }

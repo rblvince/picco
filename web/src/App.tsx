@@ -18,7 +18,7 @@ export function App() {
           <a href="#/" className="text-xl font-semibold tracking-tight">
             Picco<span className="text-peak">.</span>
           </a>
-          <span className="text-sm text-zinc-500">clip dai picchi della chat</span>
+          <span className="text-sm text-zinc-400">clip dai picchi della chat</span>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8">

@@ -85,7 +85,7 @@ export function PublishBox({ runId, rank }: PublishBoxProps) {
       {job && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-zinc-500">Didascalia da incollare su TikTok</span>
+            <span className="text-xs text-zinc-400">Didascalia da incollare su TikTok</span>
             <Button className="text-xs" onClick={copy}>
               {copied ? 'Copiata ✓' : 'Copia'}
             </Button>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api, errorMessage, mediaUrl, type ClipStatus, type RunClip } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
 import { LAYOUT_LABELS, STATUS_LABELS } from '../lib/labels.ts'
@@ -18,6 +18,9 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
   /** One request at a time per clip, so a late response never overwrites a newer one. */
   const [busy, setBusy] = useState(false)
   const vertical = clip.layout !== null
+  /** The server is the source of truth: it knows about renders started in another tab or before a reload. */
+  const renderingOnServer = Boolean(clip.rendering)
+  const statusId = useId()
 
   const setStatus = async (status: ClipStatus) => {
     if (busy) return
@@ -50,11 +53,21 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
           className={`w-full rounded-md bg-black ${vertical ? 'mx-auto aspect-9/16 max-h-[28rem] w-auto' : 'aspect-video'}`}
         />
       ) : (
-        <p className="rounded-md bg-zinc-950 p-6 text-center text-sm text-zinc-500">Clip non tagliata (solo analisi).</p>
+        <p className="rounded-md bg-zinc-950 p-6 text-center text-sm text-zinc-400">Clip non tagliata (solo analisi).</p>
       )}
 
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-400">
         {clip.layout ? LAYOUT_LABELS[clip.layout.kind] : LAYOUT_LABELS.none} · punteggio {clip.score.toFixed(1)}
+      </p>
+
+      {/* Always mounted: screen readers announce live regions reliably only when their content changes. */}
+      <p id={statusId} role="status" className="flex items-center gap-2 text-sm text-amber-200 empty:hidden">
+        {renderingOnServer && (
+          <>
+            <span aria-hidden className="size-2 animate-pulse rounded-full bg-amber-400" />
+            Render in corso: la clip si aggiorna da sola quando ha finito.
+          </>
+        )}
       </p>
 
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -67,7 +80,11 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
           Scarta
         </Button>
         {clip.file && !editing && (
-          <Button className="ml-auto" onClick={() => setEditing(true)}>
+          <Button
+            className="ml-auto"
+            disabled={renderingOnServer}
+            aria-describedby={renderingOnServer ? statusId : undefined}
+            onClick={() => setEditing(true)}>
             Modifica
           </Button>
         )}
@@ -75,9 +92,11 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
 
       {editing && (
         <ClipEditor
+          // A render finished elsewhere changes the version: start over from the new clip instead of saving stale values.
+          key={clip.version}
           runId={runId}
           clip={clip}
-          busy={busy}
+          busy={busy || renderingOnServer}
           onBusyChange={setBusy}
           onClose={() => setEditing(false)}
           onSaved={(saved) => {

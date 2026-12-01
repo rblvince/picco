@@ -15,7 +15,7 @@ export function LayoutPicker({ value, onChange, name }: LayoutPickerProps) {
       {KINDS.map((kind) => (
         <label
           key={kind}
-          className="cursor-pointer rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 transition has-checked:border-peak has-checked:bg-peak/10 has-checked:text-zinc-50"
+          className="cursor-pointer rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 transition has-checked:border-peak has-checked:bg-peak/10 has-checked:text-zinc-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-peak"
         >
           <input
             type="radio"

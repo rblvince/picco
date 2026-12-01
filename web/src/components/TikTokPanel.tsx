@@ -54,7 +54,7 @@ export function TikTokPanel() {
     <div className="space-y-3 text-sm">
       {status.error && <ErrorNote>{status.error}</ErrorNote>}
       {error && <ErrorNote>{error}</ErrorNote>}
-      {!data && status.loading && <p className="text-zinc-500">Controllo…</p>}
+      {!data && status.loading && <p className="text-zinc-400">Controllo…</p>}
 
       {data && !data.configured && (
         <p className="text-zinc-400">

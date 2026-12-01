@@ -114,6 +114,9 @@ const trimInput = (inputPath: string, trim: Trim | undefined): string[] =>
     ? ['-ss', trim.offset.toFixed(3), '-i', inputPath, '-t', trim.duration.toFixed(3)]
     : ['-i', inputPath]
 
+/** TikTok plays around -14 LUFS: quiet streams get louder, shouting gets tamed, peaks stay below -1.5 dBTP. */
+const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
+
 /** ffmpeg args that render a horizontal clip (optionally trimmed) into a 1080x1920 vertical one. */
 export function verticalArgs(
   inputPath: string,
@@ -138,6 +141,10 @@ export function verticalArgs(
     'medium',
     '-crf',
     '20',
+    '-af',
+    LOUDNORM,
+    '-ar',
+    '48000',
     '-c:a',
     'aac',
     '-b:a',

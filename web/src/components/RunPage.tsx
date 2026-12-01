@@ -75,7 +75,7 @@ export function RunPage({ id }: { readonly id: string }) {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {run.clips.map((clip) => (
-            <ClipCard key={clip.rank} runId={run.id} clip={clip} onChange={replaceClip} />
+            <ClipCard key={clip.rank} runId={run.id} streamer={run.streamer} clip={clip} onChange={replaceClip} />
           ))}
         </div>
       )}

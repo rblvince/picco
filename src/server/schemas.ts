@@ -1,3 +1,4 @@
+import { MAX_CAPTION_LENGTH } from '../core/caption.ts'
 import { z } from 'zod'
 import type { Layout } from '../infra/vertical.ts'
 
@@ -35,7 +36,19 @@ export const newRunSchema = z.object({
   layout: layoutInputSchema.default({ kind: 'blur' }),
 })
 
-export const reviewBodySchema = z.object({ status: clipStatusSchema }).strict()
+export const reviewBodySchema = z
+  .object({
+    status: clipStatusSchema.optional(),
+    /** Blank or null restores the default caption. */
+    caption: z
+      .string()
+      .max(MAX_CAPTION_LENGTH)
+      .nullable()
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value?.trim() || null)),
+  })
+  .strict()
+  .refine((body) => body.status !== undefined || body.caption !== undefined, { message: 'Nothing to update' })
 
 export const renderBodySchema = z
   .object({

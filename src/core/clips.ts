@@ -10,11 +10,12 @@ export interface ClipOptions {
   readonly maxClips?: number
 }
 
+/** TikTok rewards short, complete moments: 15-35 s, opening close to the reaction. */
 const DEFAULTS = {
-  leadInSeconds: 20,
-  tailSeconds: 10,
-  minDurationSeconds: 30,
-  maxDurationSeconds: 60,
+  leadInSeconds: 12,
+  tailSeconds: 6,
+  minDurationSeconds: 18,
+  maxDurationSeconds: 35,
   maxClips: 5,
 } as const
 
@@ -56,4 +57,15 @@ export function selectClips(peaks: readonly Peak[], options: ClipOptions): Clip[
     if (chosen.length >= opts.maxClips) return chosen
     return chosen.some((clip) => overlaps(clip, candidate)) ? chosen : [...chosen, candidate]
   }, [])
+}
+
+/** The length TikTok rewards: long enough to land the moment, short enough to be watched to the end. */
+export const TIKTOK_MIN_SECONDS = 15
+export const TIKTOK_MAX_SECONDS = 35
+
+/** A gentle warning for clips outside the TikTok sweet spot; null when the length is fine. */
+export function durationAdvice(seconds: number): string | null {
+  if (seconds < TIKTOK_MIN_SECONDS) return `Clip breve: su TikTok rendono meglio ${TIKTOK_MIN_SECONDS}–${TIKTOK_MAX_SECONDS}s`
+  if (seconds > TIKTOK_MAX_SECONDS) return `Clip lunga: oltre ${TIKTOK_MAX_SECONDS}s molti scorrono via prima della fine`
+  return null
 }

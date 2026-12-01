@@ -47,6 +47,10 @@ export const api = {
   getRun: (id: string) => request<RunDetail>(run(id)),
   setStatus: (id: string, rank: number, status: ClipStatus) =>
     request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { status }),
+  /** null restores the default caption. */
+  setCaption: (id: string, rank: number, caption: string | null) =>
+    request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { caption }),
+  suggestCaptions: (id: string, rank: number) => request<string[]>(`${run(id)}/clips/${rank}/captions`, 'POST', {}),
   render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean }) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', body),
   listJobs: () => request<Job[]>('/jobs'),

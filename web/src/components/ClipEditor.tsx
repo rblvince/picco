@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, errorMessage, mediaUrl, type LayoutInput, type RunClip } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
+import { durationAdvice } from '../../../src/core/clips.ts'
 import { MIN_CLIP_SECONDS, type LayoutKind } from '../lib/labels.ts'
 import { DEFAULT_FACECAM, type Region } from '../lib/region.ts'
 import { FacecamEditor } from './FacecamEditor.tsx'
@@ -23,11 +24,12 @@ export function ClipEditor({ runId, clip, busy, onBusyChange, onSaved, onClose }
   const [cam, setCam] = useState<Region>(clip.layout?.kind === 'facecam' ? clip.layout.cam : DEFAULT_FACECAM)
   const [start, setStart] = useState(clip.start)
   const [end, setEnd] = useState(clip.end)
-  const [subtitles, setSubtitles] = useState(clip.subtitles)
+  const [subtitles, setSubtitles] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const layout: LayoutInput = kind === 'facecam' ? { kind, cam } : { kind }
   const tooShort = end - start < MIN_CLIP_SECONDS
+  const advice = durationAdvice(end - start)
   const vertical = kind !== 'none'
 
   const save = async () => {
@@ -57,6 +59,9 @@ export function ClipEditor({ runId, clip, busy, onBusyChange, onSaved, onClose }
       <TrimSlider label="Fine" value={end} min={Math.min(clip.sourceEnd, start + MIN_CLIP_SECONDS)} max={clip.sourceEnd} onChange={setEnd} />
       <p className="text-xs text-zinc-400 tabular-nums">
         Durata {Math.round((end - start) * 10) / 10}s · picco a {formatClock(clip.peakAt)}
+      </p>
+      <p aria-live="polite" className="text-xs text-amber-200">
+        {advice}
       </p>
       <label className={`flex items-start gap-2 text-sm ${vertical ? 'text-zinc-200' : 'text-zinc-500'}`}>
         <input

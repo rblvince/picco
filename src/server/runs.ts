@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { Bucket, Peak } from '../core/types.ts'
 import type { Layout } from '../infra/vertical.ts'
+import { MAX_CAPTION_LENGTH } from '../core/caption.ts'
 import { HttpError } from './errors.ts'
 import { clipStatusSchema, layoutSchema, type ClipStatus } from './schemas.ts'
 
@@ -39,6 +40,8 @@ const clipEditSchema = z.object({
   start: z.number().optional(),
   end: z.number().optional(),
   subtitles: z.boolean().optional(),
+  /** null restores the default caption. */
+  caption: z.string().max(MAX_CAPTION_LENGTH).nullable().optional(),
 })
 export type ClipEdit = z.infer<typeof clipEditSchema>
 
@@ -69,6 +72,8 @@ export interface RunClip {
   readonly layout: Layout | null
   /** Whether the final file has burned-in captions. */
   readonly subtitles: boolean
+  /** Caption saved for TikTok, null when the default one is used. */
+  readonly caption: string | null
   /** Basename of the clip to publish, null when the run was analysis-only. */
   readonly file: string | null
   /** Basename of the horizontal cut used for re-rendering. */
@@ -141,6 +146,7 @@ async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout
     status: edit?.status ?? 'pending',
     layout: edit?.layout === undefined ? runLayout : edit.layout,
     subtitles: edit?.subtitles ?? false,
+    caption: edit?.caption ?? null,
     file,
     sourceFile,
     version: file ? await mtime(join(dir, file)) : 0,

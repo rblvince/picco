@@ -80,6 +80,14 @@ describe('verticalArgs', () => {
     expect(args).toEqual(expect.arrayContaining(['-map', '[v]', '0:a?']))
     expect(args.at(-1)).toBe('/out/clip.mp4')
   })
+
+  it('normalises loudness to the TikTok target of about -14 LUFS', () => {
+    const args = verticalArgs('/in/clip.source.mp4', { kind: 'blur' }, '/out/clip.mp4')
+    const filter = args[args.indexOf('-af') + 1] ?? ''
+
+    expect(filter).toMatch(/^loudnorm=I=-14:/)
+    expect(args).toEqual(expect.arrayContaining(['-ar', '48000']))
+  })
 })
 
 describe('verticalArgs with a trim', () => {

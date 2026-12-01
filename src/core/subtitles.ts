@@ -100,6 +100,16 @@ export function formatAssTime(seconds: number): string {
 
 /** Picco pink (BGR order, as ASS expects) for the word being spoken. */
 const HIGHLIGHT_BGR = 'A85CFF'
+/** The spoken word pops in at this scale (%) and settles to 100% within POP_MS. */
+const POP_SCALE = 118
+const POP_MS = 120
+const HIGHLIGHT = `{\\c&H${HIGHLIGHT_BGR}&\\fscx${POP_SCALE}\\fscy${POP_SCALE}\\t(0,${POP_MS},\\fscx100\\fscy100)}`
+
+/** Progress bar along the bottom edge of the 1080x1920 frame. */
+const FRAME_W = 1080
+const FRAME_H = 1920
+const BAR_H = 14
+const BAR_TOP = FRAME_H - BAR_H
 
 const HEADER = [
   '[Script Info]',
@@ -112,6 +122,7 @@ const HEADER = [
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
   'Style: Caption,Arial Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1',
+  `Style: Bar,Arial,20,&H00${HIGHLIGHT_BGR},&H00${HIGHLIGHT_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
   '',
   '[Events]',
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -119,18 +130,31 @@ const HEADER = [
 
 /** Transcript text must never become ASS override tags. */
 const sanitize = (text: string): string =>
-  text.replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\/g, '').toLocaleUpperCase('it-IT')
+  text.replace(/[\r\n]+/g, ' ').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\/g, '').toLocaleUpperCase('it-IT')
 
 function cueLines(cue: Cue): string[] {
   const words = cue.words.map((word) => sanitize(word.text))
   return cue.words.map((word, index) => {
     const end = cue.words[index + 1]?.start ?? word.end
-    const text = words.map((t, i) => (i === index ? `{\\c&H${HIGHLIGHT_BGR}&}${t}{\\r}` : t)).join(' ')
+    const text = words.map((t, i) => (i === index ? `${HIGHLIGHT}${t}{\\r}` : t)).join(' ')
     return `Dialogue: 0,${formatAssTime(word.start)},${formatAssTime(end)},Caption,,0,0,0,,${text}`
   })
 }
 
-/** An ASS script that shows each cue while highlighting the word currently spoken. */
-export function buildAss(cues: readonly Cue[]): string {
-  return [HEADER, ...cues.flatMap(cueLines), ''].join('\n')
+export interface AssOptions {
+  /** Clip length: when given, a progress bar fills the bottom edge over the whole clip. */
+  readonly durationSeconds?: number
+}
+
+/** A full-width rectangle revealed left to right by an animated clip. */
+function progressBar(durationSeconds: number): string {
+  const shape = `m 0 0 l ${FRAME_W} 0 ${FRAME_W} ${BAR_H} 0 ${BAR_H}`
+  const tags = `{\\pos(0,${BAR_TOP})\\clip(0,${BAR_TOP},0,${FRAME_H})\\t(\\clip(0,${BAR_TOP},${FRAME_W},${FRAME_H}))\\p1}`
+  return `Dialogue: 1,${formatAssTime(0)},${formatAssTime(durationSeconds)},Bar,,0,0,0,,${tags}${shape}`
+}
+
+/** An ASS script that shows each cue, popping the word currently spoken, plus an optional progress bar. */
+export function buildAss(cues: readonly Cue[], options: AssOptions = {}): string {
+  const bar = options.durationSeconds && options.durationSeconds > 0 ? [progressBar(options.durationSeconds)] : []
+  return [HEADER, ...bar, ...cues.flatMap(cueLines), ''].join('\n')
 }

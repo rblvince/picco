@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { api, errorMessage, mediaUrl, type ClipStatus, type RunClip } from '../lib/api.ts'
+import { api, errorMessage, mediaUrl, type ClipStatus, type PublishJob, type RunClip } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
 import { LAYOUT_LABELS, STATUS_LABELS } from '../lib/labels.ts'
 import { ClipEditor } from './ClipEditor.tsx'
@@ -8,15 +8,18 @@ import { Button, ErrorNote } from './ui.tsx'
 
 interface ClipCardProps {
   readonly runId: string
+  readonly streamer: string | null
   readonly clip: RunClip
   readonly onChange: (clip: RunClip) => void
 }
 
-export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
+export function ClipCard({ runId, streamer, clip, onChange }: ClipCardProps) {
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** One request at a time per clip, so a late response never overwrites a newer one. */
   const [busy, setBusy] = useState(false)
+  /** Kept here, not in PublishBox, so a send in progress is not forgotten when the box unmounts. */
+  const [publishJob, setPublishJob] = useState<PublishJob | null>(null)
   const vertical = clip.layout !== null
   /** The server is the source of truth: it knows about renders started in another tab or before a reload. */
   const renderingOnServer = Boolean(clip.rendering)
@@ -107,7 +110,15 @@ export function ClipCard({ runId, clip, onChange }: ClipCardProps) {
       )}
 
       {clip.file && clip.status === 'approved' && !editing && (
-        <PublishBox key={clip.version} runId={runId} rank={clip.rank} />
+        <PublishBox
+          key={clip.version}
+          runId={runId}
+          streamer={streamer}
+          clip={clip}
+          onChange={onChange}
+          job={publishJob}
+          onJobChange={setPublishJob}
+        />
       )}
     </article>
   )

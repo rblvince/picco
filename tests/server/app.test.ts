@@ -68,6 +68,26 @@ describe('HTTP API', () => {
   it('validates review decisions', async () => {
     await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'published' }).expect(400)
     await request(app()).patch('/api/runs/run1/clips/abc').send({ status: 'approved' }).expect(400)
+    await request(app()).patch('/api/runs/run1/clips/1').send({}).expect(400)
+  })
+
+  it('saves an edited caption, and clears it back to the default with null', async () => {
+    const saved = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'Che momento\n#twitchitalia' }).expect(200)
+    expect(saved.body.data.caption).toBe('Che momento\n#twitchitalia')
+    await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'x'.repeat(2201) }).expect(400)
+    const cleared = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: null }).expect(200)
+    expect(cleared.body.data.caption).toBeNull()
+  })
+
+  it('proposes captions with Claude when configured, and explains how to configure it otherwise', async () => {
+    const suggest = vi.fn(async () => ['uno', 'due', 'tre'])
+    const withClaude = createApp({ outputRoot: root, jobs, render, captions: { suggest } })
+    const res = await request(withClaude).post('/api/runs/run1/clips/1/captions').send({}).expect(200)
+    expect(res.body.data).toEqual(['uno', 'due', 'tre'])
+    expect(suggest).toHaveBeenCalledWith('run1', 1)
+
+    const missing = await request(app()).post('/api/runs/run1/clips/1/captions').send({}).expect(503)
+    expect(missing.body.error).toMatch(/ANTHROPIC_API_KEY/)
   })
 
   it('requires JSON bodies on writes, so plain HTML forms cannot trigger them', async () => {

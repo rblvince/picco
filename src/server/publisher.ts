@@ -135,6 +135,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     if (!clip) throw new HttpError(404, `Clip ${rank} not found in run ${runId}`)
     if (!clip.file) throw new HttpError(409, 'La clip non è stata tagliata: non c’è un video da inviare')
     if (clip.status !== 'approved') throw new HttpError(409, 'Approva la clip prima di inviarla a TikTok')
+    if (!clip.subtitles) throw new HttpError(409, 'Renderizza la clip con i sottotitoli prima di inviarla')
     const path = await mediaPath(deps.outputRoot, runId, clip.file)
     const token = await deps.accessToken()
 
@@ -144,7 +145,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       rank,
       state: 'uploading',
       publishId: null,
-      caption: buildCaption({ streamer: detail.streamer }),
+      caption: clip.caption ?? buildCaption({ streamer: detail.streamer }),
       error: null,
       startedAt: timestamp(),
       finishedAt: null,

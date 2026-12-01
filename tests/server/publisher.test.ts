@@ -17,7 +17,7 @@ describe('publisher', () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'picco-publish-'))
     await makeRun(root, 'run1')
-    await updateClipEdit(root, 'run1', 1, { status: 'approved' })
+    await updateClipEdit(root, 'run1', 1, { status: 'approved', subtitles: true })
   })
 
   afterEach(async () => {
@@ -97,6 +97,21 @@ describe('publisher', () => {
     await expect(publisher.start('run1', 2)).rejects.toMatchObject({ status: 409 })
     await expect(publisher.start('run1', 42)).rejects.toMatchObject({ status: 404 })
     await expect(publisher.start('nope', 1)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('refuses a clip rendered without subtitles', async () => {
+    await updateClipEdit(root, 'run1', 1, { subtitles: false })
+    const { publisher, fetch } = setup([])
+    await expect(publisher.start('run1', 1)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/sottotitoli/) })
+    expect(fetch.calls).toHaveLength(0)
+  })
+
+  it('sends the caption saved for the clip instead of the default one', async () => {
+    await updateClipEdit(root, 'run1', 1, { caption: 'Che reazione 😂\n#twitchitalia' })
+    const { publisher } = setup([initOk(), new Response(null, { status: 201 }), status('SEND_TO_USER_INBOX')])
+    const job = await publisher.start('run1', 1)
+    expect(job.caption).toBe('Che reazione 😂\n#twitchitalia')
+    await settled(publisher, job.id)
   })
 
   it('does not start when TikTok is not connected', async () => {

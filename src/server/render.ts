@@ -85,7 +85,7 @@ async function writeSubtitles(
 ): Promise<void> {
   const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...tools, ffmpeg: deps.ffmpeg, run: deps.run })
   const { offset, duration } = trimOf(request, clip)
-  await writeFile(assPath, buildAss(groupCues(clipWords(words, offset, duration))))
+  await writeFile(assPath, buildAss(groupCues(clipWords(words, offset, duration)), { durationSeconds: duration }))
 }
 
 /** Re-renders one clip from its horizontal source, replacing the final file only on success. */

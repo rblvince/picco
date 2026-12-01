@@ -90,18 +90,36 @@ describe('buildAss', () => {
     expect(ass).toMatch(/^Style: Caption,/m)
   })
 
+  it('keeps a word with a line break on a single dialogue line', () => {
+    const lines = dialogues(buildAss(groupCues([w('ciao\nDialogue: 0', 0, 0.5)], opts)))
+    expect(lines).toHaveLength(1)
+  })
+
   it('emits one line per spoken word, highlighting the word being said', () => {
     const lines = dialogues(ass)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toContain('0:00:00.00,0:00:00.50')
-    expect(lines[0]).toMatch(/\{\\c&H[0-9A-F]{6}&\}CIAO\{\\r\} CHAT$/)
+    expect(lines[0]).toMatch(/\{\\c&H[0-9A-F]{6}&[^}]*\}CIAO\{\\r\} CHAT$/)
     expect(lines[1]).toContain('0:00:00.50,0:00:01.20')
-    expect(lines[1]).toMatch(/CIAO \{\\c&H[0-9A-F]{6}&\}CHAT\{\\r\}$/)
+    expect(lines[1]).toMatch(/CIAO \{\\c&H[0-9A-F]{6}&[^}]*\}CHAT\{\\r\}$/)
   })
 
   it('neutralises ASS override characters coming from the transcript', () => {
     const [line] = dialogues(buildAss(groupCues([w('{\\b1}ops', 0, 1)], opts)))
-    expect(line).toMatch(/,\{\\c&H[0-9A-F]{6}&\}\(B1\)OPS\{\\r\}$/)
+    expect(line).toMatch(/,\{\\c&H[0-9A-F]{6}&[^}]*\}\(B1\)OPS\{\\r\}$/)
+  })
+
+  it('pops the spoken word: it starts larger and settles back to normal size', () => {
+    const [line] = dialogues(ass)
+    expect(line).toMatch(/\\fscx1[1-3]\d\\fscy1[1-3]\d\\t\(0,\d+,\\fscx100\\fscy100\)/)
+  })
+
+  it('draws a progress bar across the whole clip when the duration is known', () => {
+    const bar = dialogues(buildAss([], { durationSeconds: 21.5 }))
+    expect(bar).toHaveLength(1)
+    expect(bar[0]).toMatch(/^Dialogue: 1,0:00:00\.00,0:00:21\.50,Bar,/)
+    expect(bar[0]).toContain('\\t(\\clip(0,')
+    expect(buildAss([], { durationSeconds: 21.5 })).toMatch(/^Style: Bar,/m)
   })
 
   it('produces a valid empty script when there is no speech', () => {

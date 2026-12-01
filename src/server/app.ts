@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express'
 import { ZodError } from 'zod'
 import { parseVodId } from '../infra/twitch.ts'
+import type { CaptionWriter } from './caption-writer.ts'
 import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
 import type { JobManager } from './jobs.ts'
@@ -21,6 +22,8 @@ export interface AppDeps {
   /** Built web app to serve; omitted in development (Vite serves it). */
   readonly staticDir?: string
   readonly logError?: (error: unknown) => void
+  /** Present only when ANTHROPIC_API_KEY is configured. */
+  readonly captions?: CaptionWriter
   /** Present only when TikTok credentials are configured. */
   readonly tiktok?: TikTokFeature
 }
@@ -81,8 +84,14 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
 
   api.patch('/runs/:id/clips/:rank', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
-    const { status } = reviewBodySchema.parse(req.body)
-    ok(res, await updateClipEdit(root, req.params.id, rank, { status }))
+    const { status, caption } = reviewBodySchema.parse(req.body)
+    ok(res, await updateClipEdit(root, req.params.id, rank, { ...(status && { status }), ...(caption !== undefined && { caption }) }))
+  })
+
+  api.post('/runs/:id/clips/:rank/captions', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    if (!deps.captions) throw new HttpError(503, 'Didascalie con Claude non configurate: aggiungi ANTHROPIC_API_KEY in .env e riavvia Picco')
+    ok(res, await deps.captions.suggest(req.params.id, rank))
   })
 
   api.post('/runs/:id/clips/:rank/render', async (req, res) => {

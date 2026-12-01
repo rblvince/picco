@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { binaries, subtitleTools } from '../config.ts'
 import { runCommand } from '../infra/process.ts'
+import { anthropicParse, claudeCaptionGenerator } from '../infra/claude-captions.ts'
 import { createApp } from './app.ts'
+import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
 import { createPublisher } from './publisher.ts'
 import { renderClip } from './render.ts'
@@ -42,12 +44,20 @@ function tiktokFeature(outputRoot: string, listenPort: number): TikTokFeature | 
   return { service, publisher }
 }
 
+/** Claude captions are optional: without ANTHROPIC_API_KEY the panel explains how to enable them. */
+function captionFeature(outputRoot: string): CaptionWriter | undefined {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  if (!apiKey) return undefined
+  return createCaptionWriter({ outputRoot, generate: claudeCaptionGenerator(anthropicParse(apiKey)) })
+}
+
 const outputRoot = resolve(process.env.PICCO_OUTPUT ?? 'output')
 const bins = binaries()
 const subtitles = subtitleTools()
 const staticDir = resolve('dist', 'web')
 const listenPort = port(process.env.PICCO_PORT)
 const tiktok = tiktokFeature(outputRoot, listenPort)
+const captions = captionFeature(outputRoot)
 
 const app = createApp({
   outputRoot,
@@ -56,9 +66,11 @@ const app = createApp({
   logError,
   ...(existsSync(staticDir) && { staticDir }),
   ...(tiktok && { tiktok }),
+  ...(captions && { captions }),
 })
 
 app.listen(listenPort, HOST, () => {
   const tiktokState = tiktok ? 'TikTok ready' : 'TikTok not configured'
-  process.stdout.write(`Picco is running at http://localhost:${listenPort} (output: ${outputRoot}, ${tiktokState})\n`)
+  const captionState = captions ? 'Claude captions ready' : 'Claude captions not configured'
+  process.stdout.write(`Picco is running at http://localhost:${listenPort} (output: ${outputRoot}, ${tiktokState}, ${captionState})\n`)
 })

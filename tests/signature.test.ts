@@ -98,6 +98,20 @@ describe('buildAss with the Picco signature', () => {
     expect(lines.some((line) => /,(Frame|Tag|Hook|Flash|Meter),/.test(line))).toBe(false)
   })
 
+  it('centres the hook on its slot when the editor placed one, in the chosen style', () => {
+    const placed = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, hookSlot: { x: 540, y: 1200, style: 'hook' } } }))
+    expect(placed.find((line) => line.includes(',Hook,'))).toContain('{\\an5\\pos(540,1200)\\fad(0,')
+    const label = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, hookSlot: { x: 300, y: 400, style: 'label' } } }))
+    const tagLines = label.filter((line) => line.includes(',Tag,'))
+    expect(tagLines.find((line) => line.endsWith('QUANDO LA CHAT ESPLODE'))).toMatch(/^Dialogue: 3,0:00:00\.00,0:00:02\.50,Tag,.*\\an5\\pos\(300,400\)/)
+  })
+
+  it('declares the EDL text style and burns the editor layers between karaoke and signature', () => {
+    const ass = buildAss(cues, { durationSeconds: 8, signature, layers: ['Dialogue: 1,0:00:00.00,0:00:08.00,Plain,,0,0,0,,{\\an5\\pos(540,960)}CIAO'] })
+    expect(ass).toContain('Style: Plain,')
+    expect(dialogues(ass)).toContain('Dialogue: 1,0:00:00.00,0:00:08.00,Plain,,0,0,0,,{\\an5\\pos(540,960)}CIAO')
+  })
+
   it('skips the hook and the flash when they are unknown', () => {
     const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature: { hook: null, peakSeconds: null, heat: [] } }))
     expect(lines.some((line) => /,(Hook|Flash|Meter),/.test(line))).toBe(false)

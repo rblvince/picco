@@ -1,5 +1,6 @@
 import { dialogue, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, rect, sanitizeAssText } from './ass.ts'
 import { spanOffsets, type Span } from './cuts.ts'
+import type { HookSlot } from './edl/types.ts'
 import type { Bucket } from './types.ts'
 
 /**
@@ -20,6 +21,8 @@ export interface Signature {
   /** Seconds from the start of the clip where the chat exploded; null when outside the clip. */
   readonly peakSeconds: number | null
   readonly heat: readonly HeatLevel[]
+  /** Where the editor placed the hook (centre, output pixels) and its look; absent keeps the default top slot. */
+  readonly hookSlot?: HookSlot
 }
 
 const HOOK_MAX_CHARS = 32
@@ -88,8 +91,12 @@ function frameLines(duration: number): string[] {
   ]
 }
 
-const hookLine = (hook: string): string =>
-  dialogue(3, 0, HOOK_SECONDS, 'Hook', `{\\fad(0,${HOOK_FADE_MS})}${sanitizeAssText(hook)}`)
+const SLOT_STYLES = { hook: 'Hook', label: 'Tag' } as const
+
+function hookLine(hook: string, slot: HookSlot | undefined): string {
+  const place = slot ? `\\an5\\pos(${Math.round(slot.x)},${Math.round(slot.y)})` : ''
+  return dialogue(3, 0, HOOK_SECONDS, SLOT_STYLES[slot?.style ?? 'hook'], `{${place}\\fad(0,${HOOK_FADE_MS})}${sanitizeAssText(hook)}`)
+}
 
 const flashLine = (peak: number): string =>
   dialogue(4, peak, peak + FLASH_SECONDS, 'Flash', shape(0, 0, FRAME_W, FRAME_H, `\\alpha&H40&\\t(0,${FLASH_MS},\\alpha&HFF&)`))
@@ -116,7 +123,7 @@ export function signatureLines(signature: Signature, duration: number): string[]
   const peak = signature.peakSeconds
   return [
     ...frameLines(duration),
-    ...(signature.hook ? [hookLine(signature.hook)] : []),
+    ...(signature.hook ? [hookLine(signature.hook, signature.hookSlot)] : []),
     ...(peak !== null && peak >= 0 && peak < duration ? [flashLine(peak)] : []),
     ...meterLines(signature.heat, duration),
   ]

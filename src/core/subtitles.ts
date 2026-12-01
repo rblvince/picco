@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { spanOffsets, type Span } from './cuts.ts'
 import { formatAssTime, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, sanitizeAssText } from './ass.ts'
+import { EDL_STYLES } from './edl/compileAss.ts'
 import { isStrongWord, SIGNATURE_STYLES, signatureLines, type Signature } from './signature.ts'
 
 /** One spoken word, in seconds from the start of the audio it was transcribed from. */
@@ -115,6 +116,7 @@ const HEADER = [
   'Style: Caption,Arial Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1',
   `Style: Bar,Arial,20,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
   ...SIGNATURE_STYLES,
+  ...EDL_STYLES,
   '',
   '[Events]',
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -135,6 +137,8 @@ export interface AssOptions {
   readonly durationSeconds?: number
   /** Adds the Picco frame, hook, peak flash and chat meter (needs durationSeconds). */
   readonly signature?: Signature
+  /** Editor texts and shapes as ready Dialogue lines (compileAss layerLines). */
+  readonly layers?: readonly string[]
 }
 
 /** A full-width rectangle revealed left to right by an animated clip. */
@@ -150,7 +154,7 @@ export function buildAss(cues: readonly Cue[], options: AssOptions = {}): string
   const bar = duration ? [progressBar(duration)] : []
   const signature = duration ? options.signature : undefined
   const marks = signature && duration ? signatureLines(signature, duration) : []
-  return [HEADER, ...bar, ...marks, ...cues.flatMap((cue) => cueLines(cue, signature)), ''].join('\n')
+  return [HEADER, ...bar, ...marks, ...(options.layers ?? []), ...cues.flatMap((cue) => cueLines(cue, signature)), ''].join('\n')
 }
 
 /** Words spoken inside the kept spans, re-timed on the edited clip where the cut parts no longer exist. */

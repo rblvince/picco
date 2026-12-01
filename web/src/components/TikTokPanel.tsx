@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../lib/api.ts'
 import { useAsync } from '../lib/useAsync.ts'
+import { Icon } from './icons.tsx'
 import { Button, ErrorNote } from './ui.tsx'
 
 /** TikTok account link. Status refreshes when the user comes back from the TikTok tab. */
@@ -54,20 +55,21 @@ export function TikTokPanel() {
     <div className="space-y-3 text-sm">
       {status.error && <ErrorNote>{status.error}</ErrorNote>}
       {error && <ErrorNote>{error}</ErrorNote>}
-      {!data && status.loading && <p className="text-zinc-400">Controllo…</p>}
+      {!data && status.loading && <p className="text-ink-2">Controllo…</p>}
 
       {data && !data.configured && (
-        <p className="text-zinc-400">
-          TikTok non è configurato. Aggiunga <code className="font-mono">TIKTOK_CLIENT_KEY</code> e{' '}
-          <code className="font-mono">TIKTOK_CLIENT_SECRET</code> nel file <code className="font-mono">.env</code> e
+        <p className="text-ink-2">
+          TikTok non è configurato. Aggiunga <code className="font-mono text-ink">TIKTOK_CLIENT_KEY</code> e{' '}
+          <code className="font-mono text-ink">TIKTOK_CLIENT_SECRET</code> nel file <code className="font-mono text-ink">.env</code> e
           riavvii Picco.
         </p>
       )}
 
       {data?.configured && !data.connected && (
         <div className="flex items-center gap-3">
-          <p className="flex-1 text-zinc-400">Nessun account collegato.</p>
-          <Button tone="primary" disabled={busy} onClick={connect}>
+          <p className="flex-1 text-ink-2">Nessun account collegato.</p>
+          <Button tone="sign" disabled={busy} onClick={connect}>
+            <Icon name="link" />
             Collega TikTok
           </Button>
         </div>
@@ -79,9 +81,10 @@ export function TikTokPanel() {
             <img src={data.user.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-9 rounded-full" />
           )}
           <p className="min-w-0 flex-1 truncate">
-            Collegato come <span className="font-medium">{data.user?.displayName ?? 'account TikTok'}</span>
+            Collegato come <span className="font-semibold text-ink">{data.user?.displayName ?? 'account TikTok'}</span>
           </p>
-          <Button disabled={busy} onClick={disconnect}>
+          <Button tone="quiet" size="sm" disabled={busy} onClick={disconnect}>
+            <Icon name="unlink" />
             Scollega
           </Button>
         </div>

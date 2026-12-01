@@ -2,9 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { buildCaption, MAX_CAPTION_LENGTH } from '../../../src/core/caption.ts'
 import { api, errorMessage, type PublishJob, type RunClip } from '../lib/api.ts'
 import { PUBLISH_LABELS, isPublishActive } from '../lib/publish.ts'
+import { Icon } from './icons.tsx'
 import { Button, ErrorNote } from './ui.tsx'
 
-const POLL_MS = 2000
 const FLASH_MS = 2000
 
 interface PublishBoxProps {
@@ -12,7 +12,7 @@ interface PublishBoxProps {
   readonly streamer: string | null
   readonly clip: RunClip
   readonly onChange: (clip: RunClip) => void
-  /** Owned by the card, so a send in progress survives this box being unmounted (editing, new render). */
+  /** Owned and polled by the run page, so a send in progress survives switching clips. */
   readonly job: PublishJob | null
   readonly onJobChange: (job: PublishJob) => void
 }
@@ -28,7 +28,6 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const [pending, setPending] = useState<Pending>(null)
   const [error, setError] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
   const mounted = useRef(true)
   const flashTimer = useRef<number | undefined>(undefined)
   const captionId = useId()
@@ -46,30 +45,6 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
       window.clearTimeout(flashTimer.current)
     }
   }, [])
-
-  useEffect(() => {
-    if (!job || !isPublishActive(job.state)) return
-    let live = true
-    const timer = window.setTimeout(() => {
-      api.getPublish(job.id).then(
-        (next) => {
-          if (!live) return
-          onJobChange(next)
-          setError(null)
-          setTick((n) => n + 1)
-        },
-        (reason: unknown) => {
-          if (!live) return
-          setError(`Impossibile aggiornare lo stato: ${errorMessage(reason)}`)
-          setTick((n) => n + 1)
-        },
-      )
-    }, POLL_MS)
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [job, tick, onJobChange])
 
   const showFlash = (message: string) => {
     setFlash(message)
@@ -103,7 +78,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const save = () =>
     run('save', async () => {
       await saveCaption()
-      if (mounted.current) showFlash('Didascalia salvata ✓')
+      if (mounted.current) showFlash('Didascalia salvata')
     })
 
   const send = () =>
@@ -122,25 +97,27 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(draft)
-      showFlash('Didascalia copiata ✓')
+      showFlash('Didascalia copiata')
     } catch (reason: unknown) {
       setError(`Copia non riuscita: ${errorMessage(reason)}`)
     }
   }
 
   return (
-    <div className="space-y-3 rounded-md border border-zinc-800 bg-zinc-950/60 p-3 text-sm">
+    <div className="space-y-4 text-sm">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={captionId} className="text-xs text-zinc-400">
+          <label htmlFor={captionId} className="font-semibold text-ink">
             Didascalia TikTok
           </label>
           <div className="flex gap-1.5">
-            <Button className="text-xs" disabled={pending !== null} onClick={suggest}>
+            <Button size="sm" disabled={pending !== null} onClick={suggest}>
+              <Icon name="pen" />
               {pending === 'suggest' ? 'Claude sta scrivendo…' : 'Proponi con Claude'}
             </Button>
-            <Button className="text-xs" onClick={copy}>
-              Copia didascalia
+            <Button size="sm" tone="quiet" onClick={copy}>
+              <Icon name="copy" />
+              Copia
             </Button>
           </div>
         </div>
@@ -151,53 +128,65 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
           aria-describedby={counterId}
           onChange={(event) => setDraft(event.target.value)}
           rows={6}
-          className="w-full resize-y rounded-md border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs text-zinc-200 focus:border-zinc-600 focus:outline-none"
+          className="w-full resize-y rounded-[4px] border border-line bg-hall p-3 text-[0.9375rem] leading-relaxed text-ink focus:border-sign focus-visible:outline-offset-0"
         />
-        <div className="flex items-center justify-between text-xs text-zinc-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
           <span id={counterId}>
             {draft.length}/{MAX_CAPTION_LENGTH} caratteri
           </span>
           <div className="flex gap-1.5">
-            <Button className="text-xs" disabled={pending !== null || isDefault} onClick={() => setDraft(defaultCaption)}>
+            <Button size="sm" tone="quiet" disabled={pending !== null || isDefault} onClick={() => setDraft(defaultCaption)}>
+              <Icon name="reset" />
               Ripristina predefinita
             </Button>
-            <Button className="text-xs" disabled={pending !== null || !dirty} onClick={save}>
+            <Button size="sm" disabled={pending !== null || !dirty} onClick={save}>
+              <Icon name="save" />
               Salva didascalia
             </Button>
           </div>
         </div>
-        <p aria-live="polite" className="min-h-4 text-xs text-emerald-300">
-          {pending === 'suggest' ? 'Claude sta scrivendo le proposte…' : flash}
+        <p aria-live="polite" className="flex min-h-5 items-center gap-1.5 text-xs text-go">
+          {pending === 'suggest' ? (
+            <span className="text-ink-2">Claude sta scrivendo le proposte…</span>
+          ) : (
+            flash && (
+              <>
+                <Icon name="check" className="size-3.5" />
+                {flash}
+              </>
+            )
+          )}
         </p>
       </div>
 
       {options.length > 0 && (
         <fieldset className="space-y-1.5">
-          <legend className="mb-1 text-xs text-zinc-400">Proposte di Claude: scegline una, poi ritoccala se vuoi</legend>
+          <legend className="mb-1.5 text-xs text-ink-2">Proposte di Claude: scegline una, poi ritoccala se vuoi</legend>
           {options.map((option) => (
             <button
               key={option}
               type="button"
               onClick={() => setDraft(option)}
               aria-pressed={draft === option}
-              className="block w-full whitespace-pre-line rounded-md border border-zinc-800 bg-zinc-900/60 p-2 text-left text-xs text-zinc-300 transition hover:border-zinc-600 aria-pressed:border-peak">
+              className="block w-full whitespace-pre-line rounded-[4px] border border-line bg-hall p-3 text-left text-sm text-ink-2 transition-colors hover:border-line-strong hover:text-ink aria-pressed:border-sign aria-pressed:text-ink">
               {option}
             </button>
           ))}
         </fieldset>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button tone="primary" disabled={!canSend} onClick={send}>
-          {job?.state === 'inbox' ? 'Invia di nuovo' : 'Invia come bozza a TikTok'}
+      <div className="space-y-2 border-t border-line pt-4">
+        <Button tone={job?.state === 'inbox' ? 'neutral' : 'sign'} size="lg" className="w-full justify-between" disabled={!canSend} onClick={send}>
+          {pending === 'send' ? 'Invio…' : job?.state === 'inbox' ? 'Invia di nuovo' : 'Invia come bozza a TikTok'}
+          <Icon name="send" className="size-5" />
         </Button>
-        <span aria-live="polite" className={job?.state === 'failed' ? 'text-rose-300' : 'text-zinc-400'}>
+        <span aria-live="polite" className={`block ${job?.state === 'failed' ? 'text-stop' : job?.state === 'inbox' ? 'text-go' : 'text-ink-2'}`}>
           {job ? PUBLISH_LABELS[job.state] : ''}
         </span>
       </div>
       {!clip.subtitles && (
-        <p className="text-xs text-amber-200">
-          Per TikTok servono i sottotitoli: apri «Modifica», lascia attivi i sottotitoli e salva il render.
+        <p className="rounded-[4px] bg-sign-dim px-3 py-2 text-sm text-sign">
+          Per TikTok servono i sottotitoli: torni al passo «Ritaglia», lasci attivi i sottotitoli e salvi il render.
         </p>
       )}
       {job?.error && <ErrorNote>{job.error}</ErrorNote>}

@@ -8,3 +8,9 @@ export function formatClock(seconds: number): string {
   const secs = total % 60
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${minutes}:${pad(secs)}`
 }
+
+/** Seconds with tenths (m:ss.d or h:mm:ss.d), for trim handles that move by half a second. */
+export function formatPrecise(seconds: number): string {
+  const tenths = Math.max(0, Math.round(seconds * 10))
+  return `${formatClock(Math.floor(tenths / 10))}.${tenths % 10}`
+}

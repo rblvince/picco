@@ -12,10 +12,11 @@ export interface TikTokStatus {
 }
 export type ClipStatus = RunClip['status']
 export type LayoutInput =
-  | { readonly kind: 'blur' }
-  | { readonly kind: 'crop' }
-  | { readonly kind: 'none' }
-  | { readonly kind: 'facecam'; readonly cam: Region }
+  | { readonly kind: 'blur' | 'blurzoom' | 'crop' | 'zoom' | 'none' }
+  | { readonly kind: 'facecam' | 'pip' | 'reaction'; readonly cam: Region }
+
+/** A 9:16 layout: everything but horizontal. */
+export type VerticalLayoutInput = Exclude<LayoutInput, { readonly kind: 'none' }>
 
 interface Envelope<T> {
   readonly success: boolean
@@ -42,6 +43,19 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 
 const run = (id: string): string => `/runs/${encodeURIComponent(id)}`
 
+/** JPEG still of a clip in a 9:16 layout, `at` seconds into its horizontal source. */
+async function preview(id: string, rank: number, body: { layout: VerticalLayoutInput; at: number }, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`/api${run(id)}/clips/${rank}/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    ...(signal && { signal }),
+  })
+  if (response.ok) return response.blob()
+  const envelope = (await response.json().catch(() => null)) as Envelope<null> | null
+  throw new Error(envelope?.error ?? `Anteprima non disponibile (${response.status})`)
+}
+
 export const api = {
   listRuns: () => request<RunSummary[]>('/runs'),
   getRun: (id: string) => request<RunDetail>(run(id)),
@@ -53,6 +67,7 @@ export const api = {
   suggestCaptions: (id: string, rank: number) => request<string[]>(`${run(id)}/clips/${rank}/captions`, 'POST', {}),
   render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean }) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', body),
+  preview,
   listJobs: () => request<Job[]>('/jobs'),
   getJob: (id: string) => request<Job>(`/jobs/${encodeURIComponent(id)}`),
   startJob: (body: { vod: string; top: number; layout: LayoutInput }) => request<Job>('/jobs', 'POST', body),
@@ -61,6 +76,7 @@ export const api = {
   tiktokDisconnect: () => request<TikTokStatus>('/tiktok/disconnect', 'POST', {}),
   publish: (id: string, rank: number) => request<PublishJob>(`${run(id)}/clips/${rank}/publish`, 'POST', {}),
   getPublish: (id: string) => request<PublishJob>(`/publish/${encodeURIComponent(id)}`),
+  listPublish: () => request<PublishJob[]>('/publish'),
 }
 
 export const mediaUrl = (runId: string, file: string, version: number): string =>

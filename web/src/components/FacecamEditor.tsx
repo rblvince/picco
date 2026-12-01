@@ -57,7 +57,7 @@ export function FacecamEditor({ src, region, onChange }: FacecamEditorProps) {
   }
 
   return (
-    <div ref={frame} className="relative aspect-video overflow-hidden rounded-md bg-black select-none">
+    <div ref={frame} className="relative aspect-video overflow-hidden rounded-[4px] bg-black select-none">
       <video src={src} muted controls preload="metadata" className="size-full object-contain" />
       <div
         role="group"
@@ -70,13 +70,13 @@ export function FacecamEditor({ src, region, onChange }: FacecamEditorProps) {
         onPointerCancel={end}
         onLostPointerCapture={end}
         style={{ left: pct(region.x), top: pct(region.y), width: pct(region.width), height: pct(region.height) }}
-        className="absolute cursor-move touch-none border-2 border-peak bg-peak/10 outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className="absolute cursor-move touch-none border-2 border-sign bg-sign/10 outline-none focus-visible:ring-2 focus-visible:ring-white"
       >
-        <span className="absolute top-0 left-0 bg-peak px-1 text-[10px] font-semibold text-zinc-950">facecam</span>
+        <span className="absolute top-0 left-0 bg-sign px-1.5 text-[11px] font-semibold text-sign-ink">facecam</span>
         <span
           aria-hidden
           onPointerDown={begin('resize')}
-          className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize touch-none rounded-sm bg-peak"
+          className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize touch-none rounded-[2px] bg-sign"
         />
       </div>
     </div>

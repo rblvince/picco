@@ -1,9 +1,23 @@
+import type { ClipProject } from '../../../src/core/edl/types.ts'
 import type { Job } from '../../../src/server/jobs.ts'
 import type { PublishJob } from '../../../src/server/publisher.ts'
 import type { RunClip, RunDetail, RunSummary } from '../../../src/server/runs.ts'
 import type { Region } from './region.ts'
 
-export type { Job, PublishJob, RunClip, RunDetail, RunSummary }
+export type { ClipProject, Job, PublishJob, RunClip, RunDetail, RunSummary }
+
+/** A refused request, with its HTTP status (409 on a project means it changed in another tab). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+export const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409
 
 export interface TikTokStatus {
   readonly configured: boolean
@@ -36,7 +50,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     envelope = null
   }
   if (!response.ok || !envelope?.success) {
-    throw new Error(envelope?.error ?? `Richiesta fallita (${response.status})`)
+    throw new ApiError(envelope?.error ?? `Richiesta fallita (${response.status})`, response.status)
   }
   return envelope.data as T
 }
@@ -68,6 +82,11 @@ export const api = {
   render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean; cuts: readonly { start: number; end: number }[] }) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', body),
   preview,
+  /** The saved editor project, or the legacy edit converted on the fly. */
+  getProject: (id: string, rank: number) => request<ClipProject>(`${run(id)}/clips/${rank}/project`),
+  /** `project.revision` must be the one last returned: a stale one answers 409. */
+  saveProject: (id: string, rank: number, project: ClipProject) =>
+    request<{ revision: number }>(`${run(id)}/clips/${rank}/project`, 'PUT', project),
   listJobs: () => request<Job[]>('/jobs'),
   getJob: (id: string) => request<Job>(`/jobs/${encodeURIComponent(id)}`),
   startJob: (body: { vod: string; top: number; layout: LayoutInput }) => request<Job>('/jobs', 'POST', body),

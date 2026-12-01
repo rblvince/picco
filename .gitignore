@@ -8,3 +8,4 @@ bin/
 *.mp4
 .DS_Store
 dist/
+models/

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -108,5 +108,106 @@ describe('renderClip', () => {
 
     expect(await readFile(join(dir, 'clip-01.mp4'), 'utf8')).toBe(original)
     expect((await getRun(root, 'run1')).clips[0]?.layout).toEqual({ kind: 'blur' })
+  })
+  describe('with subtitles', () => {
+    const subtitles = { whisper: 'whisper-cli', model: '/models/model.bin' }
+    /** whisper.cpp writes `<-of>.json`: two words 1s and 2s into the source. */
+    const transcript = {
+      transcription: [
+        { offsets: { from: 6000, to: 6400 }, text: ' ciao' },
+        { offsets: { from: 6400, to: 7000 }, text: ' ragazzi' },
+      ],
+    }
+    const runWithWhisper = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+      calls = [...calls, { cmd, args }]
+      if (cmd === 'whisper-cli') {
+        await writeFile(`${args[args.indexOf('-of') + 1]}.json`, JSON.stringify(transcript))
+        return { stdout: '', stderr: '' }
+      }
+      return writeOutputs(cmd, args)
+    }
+    const subtitleDeps = { run: runWithWhisper, ffmpeg: 'ffmpeg', subtitles }
+
+    it('transcribes the source and burns the cues into the vertical render', async () => {
+      const dir = await makeRun(root, 'run1')
+      const before = (await getRun(root, 'run1')).clips[0]!
+      const request = { layout: { kind: 'blur' } as const, start: before.sourceStart + 5, end: before.sourceEnd, subtitles: true }
+      let ass = ''
+      const run = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+        const filter = args[args.indexOf('-filter_complex') + 1] ?? ''
+        const match = /ass=filename='([^']+)'/.exec(filter)
+        if (match) ass = await readFile(match[1]!, 'utf8')
+        return runWithWhisper(cmd, args)
+      }
+
+      const clip = await renderClip(root, 'run1', 1, request, { ...subtitleDeps, run })
+
+      expect(calls.map((c) => c.cmd)).toEqual(['ffmpeg', 'whisper-cli', 'ffmpeg'])
+      expect(calls[0]!.args).toContain(join(dir, 'clip-01.source.mp4'))
+      expect(ass).toContain('Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,0,,{\\c&HA85CFF&}CIAO{\\r} RAGAZZI')
+      expect(clip.subtitles).toBe(true)
+      expect((await readdir(dir)).filter((f) => f.endsWith('.ass') || f.endsWith('.wav'))).toEqual([])
+    })
+
+    it('reuses the cached transcript on the next render', async () => {
+      await makeRun(root, 'run1')
+      const { sourceStart, sourceEnd } = (await getRun(root, 'run1')).clips[0]!
+      const request = { layout: { kind: 'crop' } as const, start: sourceStart, end: sourceEnd, subtitles: true }
+
+      await renderClip(root, 'run1', 1, request, subtitleDeps)
+      await renderClip(root, 'run1', 1, request, subtitleDeps)
+
+      expect(calls.filter((c) => c.cmd === 'whisper-cli')).toHaveLength(1)
+    })
+
+    it('burns subtitles even when the output folder has characters a filter path cannot carry', async () => {
+      const accented = await mkdtemp(join(tmpdir(), "picco-città d'arte-"))
+      try {
+        await makeRun(accented, 'run1')
+        const { sourceStart, sourceEnd } = (await getRun(accented, 'run1')).clips[0]!
+        const request = { layout: { kind: 'blur' } as const, start: sourceStart, end: sourceEnd, subtitles: true }
+
+        const clip = await renderClip(accented, 'run1', 1, request, subtitleDeps)
+
+        expect(clip.subtitles).toBe(true)
+      } finally {
+        await rm(accented, { recursive: true, force: true })
+      }
+    })
+
+    it('rejects subtitles on a horizontal clip', async () => {
+      await makeRun(root, 'run1')
+      const { sourceStart, sourceEnd } = (await getRun(root, 'run1')).clips[0]!
+
+      await expect(
+        renderClip(root, 'run1', 1, { layout: null, start: sourceStart, end: sourceEnd, subtitles: true }, subtitleDeps),
+      ).rejects.toMatchObject({ status: 400 })
+      expect(calls).toEqual([])
+    })
+
+    it('reports subtitles as unavailable when whisper is not configured', async () => {
+      await makeRun(root, 'run1')
+      const { sourceStart, sourceEnd } = (await getRun(root, 'run1')).clips[0]!
+
+      await expect(
+        renderClip(root, 'run1', 1, { layout: { kind: 'blur' }, start: sourceStart, end: sourceEnd, subtitles: true }, deps),
+      ).rejects.toMatchObject({ status: 503 })
+      expect(calls).toEqual([])
+    })
+
+    it('removes the subtitle script when ffmpeg fails', async () => {
+      const dir = await makeRun(root, 'run1')
+      const { sourceStart, sourceEnd } = (await getRun(root, 'run1')).clips[0]!
+      const run = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+        if (args.includes('-filter_complex')) throw new Error('ffmpeg failed with exit code 1')
+        return runWithWhisper(cmd, args)
+      }
+      const request = { layout: { kind: 'blur' } as const, start: sourceStart, end: sourceEnd, subtitles: true }
+
+      await expect(renderClip(root, 'run1', 1, request, { ...subtitleDeps, run })).rejects.toThrow(/ffmpeg failed/)
+
+      expect((await readdir(dir)).filter((f) => f.endsWith('.ass'))).toEqual([])
+      expect((await getRun(root, 'run1')).clips[0]?.subtitles).toBe(false)
+    })
   })
 })

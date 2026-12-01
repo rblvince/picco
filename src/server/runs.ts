@@ -38,6 +38,7 @@ const clipEditSchema = z.object({
   layout: layoutSchema.nullable().optional(),
   start: z.number().optional(),
   end: z.number().optional(),
+  subtitles: z.boolean().optional(),
 })
 export type ClipEdit = z.infer<typeof clipEditSchema>
 
@@ -66,12 +67,16 @@ export interface RunClip {
   readonly sourceEnd: number
   readonly status: ClipStatus
   readonly layout: Layout | null
+  /** Whether the final file has burned-in captions. */
+  readonly subtitles: boolean
   /** Basename of the clip to publish, null when the run was analysis-only. */
   readonly file: string | null
   /** Basename of the horizontal cut used for re-rendering. */
   readonly sourceFile: string | null
   /** Modification time of the final file, for cache busting. */
   readonly version: number
+  /** Set by the API while a render of this clip is in flight; never stored. */
+  readonly rendering?: boolean
 }
 
 export interface RunDetail extends Omit<RunSummary, 'clipCount' | 'approvedCount'> {
@@ -135,6 +140,7 @@ async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout
     sourceEnd: clip.end,
     status: edit?.status ?? 'pending',
     layout: edit?.layout === undefined ? runLayout : edit.layout,
+    subtitles: edit?.subtitles ?? false,
     file,
     sourceFile,
     version: file ? await mtime(join(dir, file)) : 0,

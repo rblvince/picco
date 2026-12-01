@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { binaries } from '../src/config.ts'
+import { resolve } from 'node:path'
+import { binaries, subtitleTools } from '../src/config.ts'
 
 describe('binaries', () => {
   it('uses environment overrides when present', () => {
@@ -10,11 +11,43 @@ describe('binaries', () => {
     })
   })
 
-  it('falls back to binaries on the PATH', () => {
+  it('prefers the copies in bin/ and falls back to the PATH otherwise', () => {
     const bins = binaries({})
 
     expect(bins.ytDlp).toBe('yt-dlp')
-    expect(bins.ffmpeg).toBe('ffmpeg')
+    expect(bins.ffmpeg).toMatch(/(^|\/bin\/)ffmpeg$/)
     expect(bins.twitchDownloader).toMatch(/TwitchDownloaderCLI$/)
+  })
+
+  it('uses the ffmpeg in bin/ when present, since it ships libass for subtitles', () => {
+    expect(binaries({}).ffmpeg).toBe(resolve('bin', 'ffmpeg'))
+  })
+})
+
+describe('subtitleTools', () => {
+  it('uses environment overrides when the model exists', () => {
+    expect(subtitleTools({ PICCO_WHISPER: process.execPath, PICCO_WHISPER_MODEL: 'package.json' })).toEqual({
+      whisper: process.execPath,
+      model: 'package.json',
+    })
+  })
+
+  it('is null when the model file is missing', () => {
+    expect(subtitleTools({ PICCO_WHISPER_MODEL: '/nowhere/model.bin' })).toBeNull()
+  })
+
+  it('is null when the whisper-cli binary cannot be found, so renders do not fail after minutes of work', () => {
+    expect(subtitleTools({ PICCO_WHISPER: '/nowhere/whisper-cli', PICCO_WHISPER_MODEL: 'package.json' })).toBeNull()
+    expect(subtitleTools({ PICCO_WHISPER: 'no-such-whisper', PICCO_WHISPER_MODEL: 'package.json', PATH: '/nowhere' })).toBeNull()
+  })
+
+  it('finds a bare whisper-cli name on the PATH', () => {
+    const node = process.execPath
+    const dir = node.slice(0, node.lastIndexOf('/'))
+    expect(subtitleTools({ PICCO_WHISPER: 'node', PICCO_WHISPER_MODEL: 'package.json', PATH: `/nowhere:${dir}` })?.whisper).toBe('node')
+  })
+
+  it('defaults to the local bin/whisper-cli, else the one on the PATH', () => {
+    expect(subtitleTools({ PICCO_WHISPER_MODEL: 'package.json' })?.whisper).toMatch(/(^|\/bin\/)whisper-cli$/)
   })
 })

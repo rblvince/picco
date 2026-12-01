@@ -90,3 +90,26 @@ describe('verticalArgs with a trim', () => {
     expect(args.at(-1)).toBe('out.mp4')
   })
 })
+
+describe('verticalFilter with subtitles', () => {
+  it('burns the ASS script in after the layout, before the pixel format', () => {
+    for (const layout of [{ kind: 'blur' }, { kind: 'crop' }] as const) {
+      const filter = verticalFilter(layout, '/out/run-1/clip-01.ass')
+      expect(filter.endsWith("ass=filename='/out/run-1/clip-01.ass',format=yuv420p[v]")).toBe(true)
+    }
+  })
+
+  it('leaves the graph unchanged without subtitles', () => {
+    expect(verticalFilter({ kind: 'blur' })).not.toContain('ass=')
+  })
+
+  it('refuses subtitle paths that could break out of the filter graph', () => {
+    expect(() => verticalFilter({ kind: 'blur' }, "/tmp/x',drawbox[v]")).toThrow(/subtitle path/i)
+    expect(() => verticalFilter({ kind: 'blur' }, 'C:/tmp/x.ass')).toThrow(/subtitle path/i)
+  })
+
+  it('passes the subtitles through verticalArgs', () => {
+    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', undefined, '/out/clip-01.ass')
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain("ass=filename='/out/clip-01.ass'")
+  })
+})

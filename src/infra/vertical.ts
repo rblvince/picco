@@ -62,7 +62,25 @@ const f4 = (value: number): string => value.toFixed(4)
 const centerCrop = (aspectW: number, aspectH: number): string =>
   `crop=w='min(iw,ih*${aspectW}/${aspectH})':h='min(ih,iw*${aspectH}/${aspectW})'`
 
-export function verticalFilter(layout: Layout): string {
+/** Characters allowed in a subtitle path: anything else could escape the quoted filter argument. */
+const SAFE_SUBTITLE_PATH = /^[\w./ -]+$/
+const LAYOUT_TAIL = ',format=yuv420p[v]'
+
+export const isSafeSubtitlePath = (path: string): boolean => SAFE_SUBTITLE_PATH.test(path)
+
+function subtitleFilter(path: string): string {
+  if (!isSafeSubtitlePath(path)) throw new Error(`Unsafe subtitle path "${path}": use letters, digits, / . _ - only`)
+  return `ass=filename='${path}'`
+}
+
+/** The layout graph; with `subtitlesPath`, the ASS script is burned in after the layout. */
+export function verticalFilter(layout: Layout, subtitlesPath?: string): string {
+  const graph = layoutFilter(layout)
+  if (subtitlesPath === undefined) return graph
+  return `${graph.slice(0, -LAYOUT_TAIL.length)},${subtitleFilter(subtitlesPath)}${LAYOUT_TAIL}`
+}
+
+function layoutFilter(layout: Layout): string {
   switch (layout.kind) {
     case 'blur':
       return [
@@ -97,13 +115,19 @@ const trimInput = (inputPath: string, trim: Trim | undefined): string[] =>
     : ['-i', inputPath]
 
 /** ffmpeg args that render a horizontal clip (optionally trimmed) into a 1080x1920 vertical one. */
-export function verticalArgs(inputPath: string, layout: Layout, outputPath: string, trim?: Trim): string[] {
+export function verticalArgs(
+  inputPath: string,
+  layout: Layout,
+  outputPath: string,
+  trim?: Trim,
+  subtitlesPath?: string,
+): string[] {
   return [
     '-hide_banner',
     '-y',
     ...trimInput(inputPath, trim),
     '-filter_complex',
-    verticalFilter(layout),
+    verticalFilter(layout, subtitlesPath),
     '-map',
     '[v]',
     '-map',

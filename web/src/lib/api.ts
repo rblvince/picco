@@ -47,7 +47,7 @@ export const api = {
   getRun: (id: string) => request<RunDetail>(run(id)),
   setStatus: (id: string, rank: number, status: ClipStatus) =>
     request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { status }),
-  render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number }) =>
+  render: (id: string, rank: number, body: { layout: LayoutInput; start: number; end: number; subtitles: boolean }) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', body),
   listJobs: () => request<Job[]>('/jobs'),
   getJob: (id: string) => request<Job>(`/jobs/${encodeURIComponent(id)}`),

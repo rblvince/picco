@@ -38,7 +38,12 @@ export const newRunSchema = z.object({
 export const reviewBodySchema = z.object({ status: clipStatusSchema }).strict()
 
 export const renderBodySchema = z
-  .object({ layout: layoutInputSchema, start: z.number().nonnegative(), end: z.number().positive() })
+  .object({
+    layout: layoutInputSchema,
+    start: z.number().nonnegative(),
+    end: z.number().positive(),
+    subtitles: z.boolean().default(false),
+  })
   .refine((body) => body.end > body.start, { message: 'end must be after start' })
 
 export const rankSchema = z.coerce.number().int().min(1).max(99)

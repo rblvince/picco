@@ -90,13 +90,60 @@ describe('HTTP API', () => {
       layout: { kind: 'facecam', cam: { x: 0.7, y: 0, width: 0.3, height: 0.3 } },
       start: 10,
       end: 40,
+      subtitles: false,
     })
+  })
+
+  it('passes the subtitles flag through to the renderer', async () => {
+    render.mockResolvedValue({ rank: 1 })
+
+    await request(app())
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true })
+      .expect(200)
+
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true })
+  })
+
+  it('refuses a second render of the same clip while the first is running', async () => {
+    let finish: (value: unknown) => void = () => {}
+    render.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const server = app()
+    const body = { layout: { kind: 'blur' }, start: 10, end: 40 }
+
+    const first = request(server).post('/api/runs/run1/clips/1/render').send(body).then((res) => res)
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    const second = await request(server).post('/api/runs/run1/clips/1/render').send(body).expect(409)
+    finish({ rank: 1 })
+    await first
+
+    expect(second.body.error).toBe('A render is already running for clip 1')
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks clips being rendered in the run detail, and clears the mark when the render fails', async () => {
+    let fail: (reason: unknown) => void = () => {}
+    render.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+    const server = app()
+
+    const done = request(server)
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'blur' }, start: 10, end: 40 })
+      .then((res) => res)
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    const during = await request(server).get('/api/runs/run1').expect(200)
+    fail(new HttpError(400, 'bad range'))
+    await done
+    const after = await request(server).get('/api/runs/run1').expect(200)
+
+    expect(during.body.data.clips[0].rendering).toBe(true)
+    expect(after.body.data.clips[0].rendering).toBe(false)
   })
 
   it('maps layout none to a horizontal render and rejects regions outside the frame', async () => {
     render.mockResolvedValue({ rank: 1 })
     await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'none' }, start: 1, end: 9 })
-    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9 })
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9, subtitles: false })
 
     await request(app())
       .post('/api/runs/run1/clips/1/render')

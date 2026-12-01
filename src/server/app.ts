@@ -65,11 +65,19 @@ function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
   }
 }
 
+const renderKey = (runId: string, rank: number): string => `${runId}#${rank}`
+
 function apiRouter(deps: AppDeps, root: string): express.Router {
   const api = express.Router()
+  /** Clips with a render in flight: a second one would redo minutes of work and race on the output file. */
+  const rendering = new Set<string>()
 
   api.get('/runs', async (_req, res) => ok(res, await listRuns(root)))
-  api.get('/runs/:id', async (req, res) => ok(res, await getRun(root, req.params.id)))
+  api.get('/runs/:id', async (req, res) => {
+    const run = await getRun(root, req.params.id)
+    const clips = run.clips.map((clip) => ({ ...clip, rendering: rendering.has(renderKey(run.id, clip.rank)) }))
+    ok(res, { ...run, clips })
+  })
 
   api.patch('/runs/:id/clips/:rank', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
@@ -80,7 +88,14 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   api.post('/runs/:id/clips/:rank/render', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
     const body = renderBodySchema.parse(req.body)
-    ok(res, await deps.render(req.params.id, rank, body))
+    const key = renderKey(req.params.id, rank)
+    if (rendering.has(key)) throw new HttpError(409, `A render is already running for clip ${rank}`)
+    rendering.add(key)
+    try {
+      ok(res, await deps.render(req.params.id, rank, body))
+    } finally {
+      rendering.delete(key)
+    }
   })
 
   api.get('/runs/:id/media/:file', async (req, res, next) => {

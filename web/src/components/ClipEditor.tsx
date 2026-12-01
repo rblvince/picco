@@ -23,17 +23,19 @@ export function ClipEditor({ runId, clip, busy, onBusyChange, onSaved, onClose }
   const [cam, setCam] = useState<Region>(clip.layout?.kind === 'facecam' ? clip.layout.cam : DEFAULT_FACECAM)
   const [start, setStart] = useState(clip.start)
   const [end, setEnd] = useState(clip.end)
+  const [subtitles, setSubtitles] = useState(clip.subtitles)
   const [error, setError] = useState<string | null>(null)
 
   const layout: LayoutInput = kind === 'facecam' ? { kind, cam } : { kind }
   const tooShort = end - start < MIN_CLIP_SECONDS
+  const vertical = kind !== 'none'
 
   const save = async () => {
     if (busy) return
     onBusyChange(true)
     setError(null)
     try {
-      const saved = await api.render(runId, clip.rank, { layout, start, end })
+      const saved = await api.render(runId, clip.rank, { layout, start, end, subtitles: vertical && subtitles })
       onBusyChange(false)
       onSaved(saved)
     } catch (reason: unknown) {
@@ -56,6 +58,21 @@ export function ClipEditor({ runId, clip, busy, onBusyChange, onSaved, onClose }
       <p className="text-xs text-zinc-400 tabular-nums">
         Durata {Math.round((end - start) * 10) / 10}s · picco a {formatClock(clip.peakAt)}
       </p>
+      <label className={`flex items-start gap-2 text-sm ${vertical ? 'text-zinc-200' : 'text-zinc-500'}`}>
+        <input
+          type="checkbox"
+          checked={vertical && subtitles}
+          disabled={!vertical || busy}
+          onChange={(e) => setSubtitles(e.target.checked)}
+          className="mt-0.5 accent-(--color-peak)"
+        />
+        <span>
+          Sottotitoli automatici
+          <span className="block text-xs text-zinc-400">
+            {vertical ? 'Trascrizione con whisper: il primo render della clip richiede più tempo.' : 'Disponibili solo nel formato 9:16.'}
+          </span>
+        </span>
+      </label>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex gap-2">
         <Button tone="primary" onClick={save} disabled={busy || tooShort}>

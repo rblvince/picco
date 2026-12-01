@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { binaries } from '../config.ts'
+import { binaries, subtitleTools } from '../config.ts'
 import { runCommand } from '../infra/process.ts'
 import { createApp } from './app.ts'
 import { createJobManager } from './jobs.ts'
@@ -44,6 +44,7 @@ function tiktokFeature(outputRoot: string, listenPort: number): TikTokFeature | 
 
 const outputRoot = resolve(process.env.PICCO_OUTPUT ?? 'output')
 const bins = binaries()
+const subtitles = subtitleTools()
 const staticDir = resolve('dist', 'web')
 const listenPort = port(process.env.PICCO_PORT)
 const tiktok = tiktokFeature(outputRoot, listenPort)
@@ -51,7 +52,7 @@ const tiktok = tiktokFeature(outputRoot, listenPort)
 const app = createApp({
   outputRoot,
   jobs: createJobManager({ outputRoot, bins, run: runCommand }),
-  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg }),
+  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg, subtitles }),
   logError,
   ...(existsSync(staticDir) && { staticDir }),
   ...(tiktok && { tiktok }),

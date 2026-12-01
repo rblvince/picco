@@ -14,9 +14,19 @@ describe('binaries', () => {
   it('prefers the copies in bin/ and falls back to the PATH otherwise', () => {
     const bins = binaries({})
 
-    expect(bins.ytDlp).toBe('yt-dlp')
+    expect(bins.ytDlp).toMatch(/(^|\/bin\/)yt-dlp$/)
     expect(bins.ffmpeg).toMatch(/(^|\/bin\/)ffmpeg$/)
     expect(bins.twitchDownloader).toMatch(/TwitchDownloaderCLI$/)
+  })
+
+  it('passes a supported browser for the yt-dlp cookies and ignores case', () => {
+    expect(binaries({ PICCO_YTDLP_COOKIES_BROWSER: 'Chrome' }).ytDlpCookiesBrowser).toBe('chrome')
+    expect(binaries({}).ytDlpCookiesBrowser).toBeUndefined()
+    expect(binaries({ PICCO_YTDLP_COOKIES_BROWSER: '' }).ytDlpCookiesBrowser).toBeUndefined()
+  })
+
+  it('refuses an unknown cookies browser at startup instead of failing every download', () => {
+    expect(() => binaries({ PICCO_YTDLP_COOKIES_BROWSER: 'chrome --exec rm' })).toThrow(/PICCO_YTDLP_COOKIES_BROWSER/)
   })
 
   it('uses the ffmpeg in bin/ when present, since it ships libass for subtitles', () => {

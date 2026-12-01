@@ -69,6 +69,9 @@ height, use `--facecam 0.75,0,0.25,0.33`.
 Requirements: Node.js ≥ 20, `ffmpeg` and `yt-dlp` (`brew install ffmpeg yt-dlp`, keep yt-dlp
 updated), and [TwitchDownloaderCLI](https://github.com/lay295/TwitchDownloader/releases) on your
 `PATH`, in `./bin/TwitchDownloaderCLI`, or at `PICCO_TWITCH_DOWNLOADER`.
+Picco prefers `./bin/yt-dlp` when present (the standalone macOS build from the yt-dlp releases,
+which does not need the system Python). Subscriber-only VODs need a logged-in Twitch session:
+set `PICCO_YTDLP_COOKIES_BROWSER=chrome` (or `firefox`, `safari`, …) in `.env`.
 
 ```bash
 npm install

@@ -12,6 +12,8 @@ export interface Binaries {
   readonly ytDlp: string
   readonly twitchDownloader: string
   readonly ffmpeg: string
+  /** Browser to read the Twitch session from, for subscriber-only VODs. */
+  readonly ytDlpCookiesBrowser?: string
 }
 
 export interface PipelineConfig {
@@ -77,7 +79,23 @@ async function cutClip(config: PipelineConfig, deps: PipelineDeps, clip: Clip, f
     await deps.run(config.bins.ffmpeg, ffmpegCutArgs(config.videoFile, clip, file))
     return
   }
-  await deps.run(config.bins.ytDlp, ytDlpSectionArgs(parseVodId(config.vodId ?? ''), clip, file))
+  const vodId = parseVodId(config.vodId ?? '')
+  try {
+    await deps.run(config.bins.ytDlp, ytDlpSectionArgs(vodId, clip, file, { cookiesBrowser: config.bins.ytDlpCookiesBrowser }))
+  } catch (error: unknown) {
+    throw explainDownloadError(error, vodId, config.bins.ytDlpCookiesBrowser)
+  }
+}
+
+const SUBSCRIBER_ONLY = /subscriber-only/i
+
+/** yt-dlp's login error is cryptic in the UI: say what it means and how to fix it. */
+function explainDownloadError(error: unknown, vodId: string, cookiesBrowser: string | undefined): unknown {
+  if (!(error instanceof Error) || !SUBSCRIBER_ONLY.test(error.message)) return error
+  const fix = cookiesBrowser
+    ? `il browser "${cookiesBrowser}" non ha una sessione Twitch abbonata a questo canale: accedi a twitch.tv in quel browser e riprova`
+    : 'imposta PICCO_YTDLP_COOKIES_BROWSER (es. chrome) nel file .env, con una sessione Twitch abbonata al canale, e riavvia Picco'
+  return new Error(`Il VOD ${vodId} è riservato agli abbonati: ${fix}.`, { cause: error })
 }
 
 async function produceClip(

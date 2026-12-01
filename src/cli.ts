@@ -1,4 +1,5 @@
 #!/usr/bin/env -S npx tsx
+import { existsSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { binaries } from './config.ts'
@@ -7,6 +8,9 @@ import { runCommand } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
 import { parseLayout } from './infra/vertical.ts'
 import { runPipeline, type PipelineResult } from './pipeline.ts'
+
+// Same settings as the web app (e.g. PICCO_YTDLP_COOKIES_BROWSER for subscriber-only VODs).
+if (existsSync('.env')) process.loadEnvFile('.env')
 
 const USAGE = `Picco — finds viral moments in Twitch VODs from chat peaks and cuts them into clips.
 

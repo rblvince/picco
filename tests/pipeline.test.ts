@@ -55,6 +55,27 @@ describe('runPipeline', () => {
     expect(saved.buckets.length).toBeGreaterThan(0)
   })
 
+  it('passes the configured cookies browser to yt-dlp', async () => {
+    const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins: { ...bins, ytDlpCookiesBrowser: 'firefox' } }
+
+    await runPipeline(config, deps)
+
+    const cut = calls.find((c) => c.cmd === 'yt-dlp')
+    expect(cut?.args[cut.args.indexOf('--cookies-from-browser') + 1]).toBe('firefox')
+  })
+
+  it('explains a subscriber-only VOD instead of showing the raw yt-dlp error', async () => {
+    const subOnly = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
+      if (cmd === bins.ytDlp) {
+        throw new Error('yt-dlp failed with exit code 1: ERROR: [twitch:vod] 2001234567: You must be logged into an account that has access to this subscriber-only content.')
+      }
+      return fakeRun(cmd, args)
+    }
+    const config: PipelineConfig = { vodId: '2001234567', outDir: dir, maxClips: 1, cut: true, bins }
+
+    await expect(runPipeline(config, { ...deps, run: subOnly })).rejects.toThrow(/riservato agli abbonati.*PICCO_YTDLP_COOKIES_BROWSER/)
+  })
+
   it('cuts from a local video with ffmpeg when given local files', async () => {
     const chatFile = join(dir, 'my-chat.json')
     await writeFile(chatFile, JSON.stringify(toChatExport(2400)))

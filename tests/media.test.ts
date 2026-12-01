@@ -34,6 +34,17 @@ describe('ytDlpSectionArgs', () => {
 
     expect(args.at(-2)).toBe('--')
   })
+
+  it('reads the Twitch session from the given browser, for subscriber-only VODs', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4', { cookiesBrowser: 'chrome' })
+
+    expect(args[args.indexOf('--cookies-from-browser') + 1]).toBe('chrome')
+    expect(args.indexOf('--cookies-from-browser')).toBeLessThan(args.indexOf('--'))
+  })
+
+  it('sends no cookies unless a browser is configured', () => {
+    expect(ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4')).not.toContain('--cookies-from-browser')
+  })
 })
 
 describe('ffmpegCutArgs', () => {

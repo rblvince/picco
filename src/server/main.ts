@@ -1,12 +1,15 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { binaries, subtitleTools } from '../config.ts'
+import { probeVideo } from '../infra/probe.ts'
 import { runCommand } from '../infra/process.ts'
 import { anthropicParse, claudeCaptionGenerator } from '../infra/claude-captions.ts'
 import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator } from '../infra/gemini-captions.ts'
 import { createApp } from './app.ts'
 import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
+import { previewProject, renderProject } from './project-render.ts'
+import { openProject, saveProject } from './projects.ts'
 import { createPublisher } from './publisher.ts'
 import { previewClip, renderClip } from './render.ts'
 import type { TikTokFeature } from './tiktok-routes.ts'
@@ -74,11 +77,19 @@ const listenPort = port(process.env.PICCO_PORT)
 const tiktok = tiktokFeature(outputRoot, listenPort)
 const captions = captionFeature(outputRoot)
 
+const media = { run: runCommand, ffmpeg: bins.ffmpeg }
+
 const app = createApp({
   outputRoot,
   jobs: createJobManager({ outputRoot, bins, run: runCommand }),
-  preview: (runId, rank, request) => previewClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg }),
-  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { run: runCommand, ffmpeg: bins.ffmpeg, subtitles }),
+  preview: (runId, rank, request) => previewClip(outputRoot, runId, rank, request, media),
+  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { ...media, subtitles }),
+  projects: {
+    open: (runId, rank) => openProject(outputRoot, runId, rank, (path) => probeVideo(runCommand, bins.ffmpeg, path)),
+    save: (runId, rank, body) => saveProject(outputRoot, runId, rank, body),
+    render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles }),
+    preview: (runId, rank, request) => previewProject(outputRoot, runId, rank, request, media),
+  },
   logError,
   ...(existsSync(staticDir) && { staticDir }),
   ...(tiktok && { tiktok }),

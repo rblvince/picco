@@ -133,7 +133,7 @@ async function mtime(path: string): Promise<number> {
   }
 }
 
-const clipName = (rank: number): string => `clip-${String(rank).padStart(2, '0')}`
+export const clipName = (rank: number): string => `clip-${String(rank).padStart(2, '0')}`
 
 async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout: Layout | null, edit: ClipEdit | undefined): Promise<RunClip> {
   const file = clip.file ? basename(clip.file) : null
@@ -206,7 +206,7 @@ export async function listRuns(root: string): Promise<RunSummary[]> {
 /** Serialises review writes per run so concurrent edits never lose each other. */
 const writeQueues = new Map<string, Promise<unknown>>()
 
-function queued<T>(key: string, task: () => Promise<T>): Promise<T> {
+export function queued<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = writeQueues.get(key) ?? Promise.resolve()
   const next = previous.then(task, task)
   writeQueues.set(key, next.catch(() => undefined))

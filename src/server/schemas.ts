@@ -39,6 +39,15 @@ export const previewBodySchema = z.object({
   at: z.number().nonnegative(),
 })
 
+/** The project itself is validated against its clip by the project feature, not here. */
+export const projectRenderBodySchema = z.object({ project: z.unknown() })
+
+export const projectPreviewBodySchema = z.object({
+  project: z.unknown(),
+  /** Seconds into the edited clip. */
+  at: z.number().nonnegative(),
+})
+
 export const clipStatusSchema = z.enum(['pending', 'approved', 'rejected'])
 export type ClipStatus = z.infer<typeof clipStatusSchema>
 

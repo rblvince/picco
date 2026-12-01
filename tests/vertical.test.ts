@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseLayout, parseRegion, previewArgs, verticalArgs, verticalFilter } from '../src/infra/vertical.ts'
+import { parseLayout, parseRegion, previewArgs, projectArgs, projectPreviewArgs, verticalArgs, verticalFilter } from '../src/infra/vertical.ts'
+import { makeProject, videoLayer } from './edl/fixtures.ts'
 
 describe('parseRegion', () => {
   it('parses x,y,w,h fractions of the frame', () => {
@@ -258,5 +259,62 @@ describe('cuts', () => {
     const plain = verticalArgs('in.mp4', { kind: 'blur' }, 'out.mp4', { offset: 5, duration: 20 }, { keep: [] })
     expect(plain).toContain('0:a?')
     expect(plain.join(' ')).not.toContain('concat')
+  })
+})
+
+describe('projectArgs', () => {
+  const project = makeProject([videoLayer('game')], { finish: { ...makeProject().finish, punchIn: false, loop: false } })
+
+  it('seeks to the range inside the source and renders the compiled graph', () => {
+    const args = projectArgs('/in/src.mp4', project, '/out/clip.mp4')
+    expect(args.slice(2, 8)).toEqual(['-ss', '10.000', '-i', '/in/src.mp4', '-t', '30.000'])
+    expect(args[args.indexOf('-filter_complex') + 1]).toMatch(/^\[0:v\]null\[s0\];.*format=yuv420p\[v\]$/)
+    expect(args).toEqual(expect.arrayContaining(['-map', '[v]', '0:a?']))
+    expect(args.at(-1)).toBe('/out/clip.mp4')
+  })
+
+  it('joins the kept parts first when the project has cuts, and reads the picture from them', () => {
+    const cut = { ...project, cuts: [{ start: 115, end: 120 }] }
+    const args = projectArgs('/in/src.mp4', cut, '/out/clip.mp4')
+    const graph = args[args.indexOf('-filter_complex') + 1] ?? ''
+    expect(graph).toContain('[0:v]trim=start=0.000:end=5.000')
+    expect(graph).toContain('[0:v]trim=start=10.000:end=30.000')
+    expect(graph).toContain('[cutv]null[s0]')
+    expect(graph).toMatch(/\[cuta\]volume=0\.00dB,loudnorm=I=-14:[^;]*\[a\]$/)
+    expect(args).toEqual(expect.arrayContaining(['-map', '[a]']))
+  })
+
+  it('applies the finishing touches the project asks for: punch-in at the peak, loop, burned script', () => {
+    const finished = makeProject()
+    const graph = projectArgs('in.mp4', finished, 'out.mp4', { peakSeconds: 4, subtitlesPath: '/tmp/x.ass' })
+    const filter = graph[graph.indexOf('-filter_complex') + 1] ?? ''
+    expect(filter).toContain('zoompan=')
+    expect(filter).toContain('xfade=transition=fade')
+    expect(filter.endsWith("ass=filename='/tmp/x.ass',format=yuv420p[v]")).toBe(true)
+    expect(projectArgs('in.mp4', project, 'out.mp4', { peakSeconds: 4 }).join(' ')).not.toContain('zoompan')
+  })
+
+  it('sets the audio gain and silences a muted clip', () => {
+    const louder = projectArgs('in.mp4', { ...project, audio: { gainDb: 3.5, muted: false } }, 'out.mp4')
+    expect(louder[louder.indexOf('-af') + 1]).toMatch(/^volume=3\.50dB,loudnorm=/)
+    const muted = projectArgs('in.mp4', { ...project, audio: { gainDb: 3.5, muted: true } }, 'out.mp4')
+    expect(muted[muted.indexOf('-af') + 1]).toMatch(/^volume=0,loudnorm=/)
+  })
+})
+
+describe('projectPreviewArgs', () => {
+  it('renders one frame of the project frozen at the output second, seeking the source there', () => {
+    const project = makeProject([videoLayer('game')], { cuts: [{ start: 112, end: 118 }] })
+    const args = projectPreviewArgs('/in/src.mp4', project, '/out/p.jpg', 4)
+    expect(args.slice(2, 6)).toEqual(['-ss', '20.000', '-i', '/in/src.mp4'])
+    expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-an']))
+    expect(args[args.indexOf('-filter_complex') + 1]).not.toContain('trim=start')
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('trim=duration=1.0000,')
+    expect(args.at(-1)).toBe('/out/p.jpg')
+  })
+
+  it('clamps a moment past the end to the last frame of the clip', () => {
+    const args = projectPreviewArgs('/in/src.mp4', makeProject(), '/out/p.jpg', 99)
+    expect(Number(args[args.indexOf('-ss') + 1])).toBeCloseTo(39.967, 2)
   })
 })

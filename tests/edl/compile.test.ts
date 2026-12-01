@@ -65,7 +65,9 @@ describe('compileVideo', () => {
   it('lays the video layers over a dark 1080x1920 base, bottom to top, and ends on [v]', () => {
     const graph = compileVideo(makeProject([backdrop('bg'), videoLayer('game'), videoLayer('cam')]))
     expect(graph).toMatch(/^\[0:v\]split=3\[s0\]\[s1\]\[s2\];/)
-    expect(graph).toContain('color=c=0x121318:s=1080x1920:r=30:d=30.000[base]')
+    // an endless base cut to length at the top: a base with d= stalls the loop's tpad after cuts
+    expect(graph).toContain('color=c=0x121318:s=1080x1920:r=30[base]')
+    expect(graph).toMatch(/\[o2\]trim=duration=30\.0000,format=yuv420p\[v\]$/)
     expect(graph.indexOf('[base][l0]overlay')).toBeLessThan(graph.indexOf('[o0][l1]overlay'))
     expect(graph.indexOf('[o0][l1]overlay')).toBeLessThan(graph.indexOf('[o1][l2]overlay'))
     expect(graph).toMatch(/format=yuv420p\[v\]$/)

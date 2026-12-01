@@ -8,14 +8,38 @@ import { HttpError } from './errors.ts'
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
-import { newRunSchema, previewBodySchema, rankSchema, renderBodySchema, reviewBodySchema } from './schemas.ts'
+import type { ClipProject } from '../core/edl/types.ts'
+import type { ProjectPreviewRequest } from './project-render.ts'
+import {
+  newRunSchema,
+  previewBodySchema,
+  projectPreviewBodySchema,
+  projectRenderBodySchema,
+  rankSchema,
+  renderBodySchema,
+  reviewBodySchema,
+} from './schemas.ts'
 import { type TikTokFeature, tiktokRouter } from './tiktok-routes.ts'
 
 const BODY_LIMIT = '16kb'
+/** A project carries every layer and keyframe of a clip: only its own routes accept this much. */
+const PROJECT_BODY_LIMIT = '256kb'
+const PROJECT_ROUTES = /^\/api\/runs\/[^/]+\/clips\/[^/]+\/(project|render|preview)$/
 const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 /** Each preview spawns ffmpeg: a couple at a time keeps a dragged webcam box from piling them up. */
 const MAX_PARALLEL_PREVIEWS = 2
 const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** The editor's projects (spec §9); bodies stay untrusted until the feature validates them against the clip. */
+export interface ProjectFeature {
+  readonly open: (runId: string, rank: number) => Promise<ClipProject>
+  readonly save: (runId: string, rank: number, body: unknown) => Promise<{ revision: number }>
+  readonly render: (runId: string, rank: number, project: unknown) => Promise<unknown>
+  readonly preview: (runId: string, rank: number, request: ProjectPreviewRequest) => Promise<Buffer>
+}
+
+/** The new bodies carry a `project`; anything else is the legacy layout form. */
+const hasProject = (body: unknown): boolean => typeof body === 'object' && body !== null && 'project' in body
 
 export interface AppDeps {
   readonly outputRoot: string
@@ -23,6 +47,8 @@ export interface AppDeps {
   readonly render: (runId: string, rank: number, request: RenderRequest) => Promise<unknown>
   /** JPEG still of a clip in a 9:16 layout; omitted, the preview route answers 503. */
   readonly preview?: (runId: string, rank: number, request: PreviewRequest) => Promise<Buffer>
+  /** Editor projects; omitted, the project routes answer 503. */
+  readonly projects?: ProjectFeature
   /** Built web app to serve; omitted in development (Vite serves it). */
   readonly staticDir?: string
   readonly logError?: (error: unknown) => void
@@ -72,6 +98,34 @@ function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
   }
 }
 
+function projectFeature(deps: AppDeps): ProjectFeature {
+  if (!deps.projects) throw new HttpError(503, 'Editor projects unavailable')
+  return deps.projects
+}
+
+/** Validates the render body (project or legacy form) before the lock is taken; the work runs later. */
+function renderTask(deps: AppDeps, runId: string, rank: number, body: unknown): () => Promise<unknown> {
+  if (hasProject(body)) {
+    const { project } = projectRenderBodySchema.parse(body)
+    const projects = projectFeature(deps)
+    return () => projects.render(runId, rank, project)
+  }
+  const request = renderBodySchema.parse(body)
+  return () => deps.render(runId, rank, request)
+}
+
+function previewTask(deps: AppDeps, runId: string, rank: number, body: unknown): () => Promise<Buffer> {
+  if (hasProject(body)) {
+    const request = projectPreviewBodySchema.parse(body)
+    const projects = projectFeature(deps)
+    return () => projects.preview(runId, rank, request)
+  }
+  const request = previewBodySchema.parse(body)
+  const preview = deps.preview
+  if (!preview) throw new HttpError(503, 'Format preview unavailable')
+  return () => preview(runId, rank, request)
+}
+
 const renderKey = (runId: string, rank: number): string => `${runId}#${rank}`
 
 function apiRouter(deps: AppDeps, root: string): express.Router {
@@ -99,14 +153,26 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     ok(res, await deps.captions.suggest(req.params.id, rank))
   })
 
+  const projectsOf = (): ProjectFeature => projectFeature(deps)
+
+  api.get('/runs/:id/clips/:rank/project', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    ok(res, await projectsOf().open(req.params.id, rank))
+  })
+
+  api.put('/runs/:id/clips/:rank/project', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    ok(res, await projectsOf().save(req.params.id, rank, req.body))
+  })
+
   api.post('/runs/:id/clips/:rank/render', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
-    const body = renderBodySchema.parse(req.body)
+    const task = renderTask(deps, req.params.id, rank, req.body)
     const key = renderKey(req.params.id, rank)
     if (rendering.has(key)) throw new HttpError(409, `A render is already running for clip ${rank}`)
     rendering.add(key)
     try {
-      ok(res, await deps.render(req.params.id, rank, body))
+      ok(res, await task())
     } finally {
       rendering.delete(key)
     }
@@ -114,12 +180,11 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
 
   api.post('/runs/:id/clips/:rank/preview', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
-    const body = previewBodySchema.parse(req.body)
-    if (!deps.preview) throw new HttpError(503, 'Format preview unavailable')
+    const task = previewTask(deps, req.params.id, rank, req.body)
     if (previewsRunning >= MAX_PARALLEL_PREVIEWS) throw new HttpError(429, 'Too many previews at once, try again in a moment')
     previewsRunning += 1
     try {
-      const image = await deps.preview(req.params.id, rank, body)
+      const image = await task()
       res.set('Cache-Control', 'no-store').type('image/jpeg').send(image)
     } finally {
       previewsRunning -= 1
@@ -155,6 +220,7 @@ export function createApp(deps: AppDeps): Express {
   app.disable('x-powered-by')
   app.use(localhostOnly)
   app.use(jsonWritesOnly)
+  app.use(PROJECT_ROUTES, express.json({ limit: PROJECT_BODY_LIMIT }))
   app.use(express.json({ limit: BODY_LIMIT }))
   app.use(tiktokRouter(deps.tiktok))
   app.use('/api', apiRouter(deps, root))

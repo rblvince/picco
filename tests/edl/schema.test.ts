@@ -161,6 +161,14 @@ describe('projectSchema — render safety (review)', () => {
     expect(valid(makeProject([videoLayer('g', { box: { width: 8000, height: 608 }, transform: still({ scale: 8 }) })]))).toBe(false)
   })
 
+  it('caps the pixel area of each scaled video layer and of all of them together', () => {
+    const huge = (id: string) => videoLayer(id, { box: { width: 8000, height: 8000 }, transform: still({ scale: 1 }) })
+    expect(issues(makeProject([huge('g')]))).toContain('A scaled layer cannot exceed 16.8 Mpx')
+    const big = (id: string) => videoLayer(id, { box: { width: 4000, height: 4000 } , transform: still({ scale: 1 }) })
+    expect(issues(makeProject(['a', 'b', 'c', 'd'].map(big)))).toContain('All video layers together cannot exceed 50.3 Mpx')
+    expect(valid(makeProject([videoLayer('g', { box: { width: 1080, height: 1920 }, transform: still({ scale: 1.15 }) })]))).toBe(true)
+  })
+
   it('refuses keyframes closer than one frame', () => {
     const x = [{ t: 120, value: 0, ease: 'linear' as const }, { t: 120.001, value: 1, ease: 'linear' as const }]
     expect(issues(makeProject([videoLayer('g', { transform: still({ x }) })]))).toContain('Keyframes must be at least one frame apart')

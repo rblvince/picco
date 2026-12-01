@@ -108,3 +108,27 @@ export function fadesOf(spans: readonly Span[], keyframes: readonly Keyframe[]):
     return [{ kind: to.value > from.value ? 'in' : 'out', start, duration: Math.max(end - start, OUTPUT_FRAME) } as const]
   })
 }
+
+/** A still is frozen, so its length is free: well above MIN_KEPT_SECONDS, which drops shorter spans. */
+const STILL_SECONDS: Seconds = 1
+
+export interface Still {
+  /** The VOD moment frozen. */
+  readonly vod: Seconds
+  /** One uncut frame of range at `vod`, with every value constant and only the layers shown then. */
+  readonly project: ClipProject
+}
+
+/** The project frozen at `outputT` seconds into the edited clip, for a still preview; null outside it. */
+export function stillAt(project: ClipProject, outputT: Seconds): Still | null {
+  const vod = vodTimeAt(project, outputT)
+  if (vod === null) return null
+  const resolved = evaluate(project, vod)
+  const layers = project.layers.flatMap((layer, i) => {
+    const now = resolved[i] as ResolvedLayer
+    if (!now.visible) return []
+    if (!('transform' in layer) || now.transform === null) return [{ ...layer, visible: null }]
+    return [{ ...layer, visible: null, transform: now.transform }]
+  })
+  return { vod, project: { ...project, range: { start: vod, end: vod + STILL_SECONDS }, cuts: [], blades: [], layers } }
+}

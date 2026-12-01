@@ -1,5 +1,8 @@
 import { FRAME_H, FRAME_W } from '../core/ass.ts'
-import type { Span } from '../core/cuts.ts'
+import { shiftSpans, type Span } from '../core/cuts.ts'
+import { compileVideo } from '../core/edl/compile.ts'
+import { keptSpansOf, OUTPUT_FRAME, outputDuration, stillAt } from '../core/edl/evaluate.ts'
+import type { ClipProject } from '../core/edl/types.ts'
 /** A rectangle expressed as fractions (0–1) of the source frame. */
 export interface Region {
   readonly x: number
@@ -23,7 +26,7 @@ const PLAIN_LAYOUTS = ['blur', 'blurzoom', 'crop', 'zoom'] as const
 type CamKind = (typeof CAM_LAYOUTS)[number]
 type PlainKind = (typeof PLAIN_LAYOUTS)[number]
 const isCamKind = (kind: string): kind is CamKind => (CAM_LAYOUTS as readonly string[]).includes(kind)
-const isPlainKind = (kind: string): kind is PlainKind => (PLAIN_LAYOUTS as readonly string[]).includes(kind)
+export const isPlainKind = (kind: string): kind is PlainKind => (PLAIN_LAYOUTS as readonly string[]).includes(kind)
 
 const OUT_W = 1080
 const OUT_H = 1920
@@ -263,6 +266,8 @@ const trimInput = (inputPath: string, trim: Trim | undefined): string[] =>
 const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
 
 const PREVIEW_QUALITY = '4'
+const ENCODE_VIDEO: readonly string[] = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20']
+const ENCODE_AUDIO: readonly string[] = ['-ar', '48000', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart']
 
 /** ffmpeg args for one 1080x1920 still of the layout at `atSeconds`: the format preview, in well under a second. */
 export function previewArgs(inputPath: string, layout: Layout, outputPath: string, atSeconds: number): string[] {
@@ -307,21 +312,84 @@ export function verticalArgs(
     '[v]',
     '-map',
     cut ? '[a]' : '0:a?',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'medium',
-    '-crf',
-    '20',
+    ...ENCODE_VIDEO,
     ...(cut ? [] : ['-af', audio]),
-    '-ar',
-    '48000',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '160k',
-    '-movflags',
-    '+faststart',
+    ...ENCODE_AUDIO,
+    outputPath,
+  ]
+}
+
+/** Finishing touches the project leaves to the caller: they depend on the run (chat peak) and on a temp file. */
+export interface ProjectExtras {
+  /** ASS script (karaoke, signature, editor texts and shapes), burned in last. */
+  readonly subtitlesPath?: string
+  /** Seconds into the edited clip of the chat peak; used only when the project asks for the punch-in. */
+  readonly peakSeconds?: number
+}
+
+const GRAPH_TAIL = 'format=yuv420p[v]'
+
+/** The compiled picture of a project, with its cuts joined first and its finishing touches before the tail. */
+function projectFilter(project: ClipProject, keep: readonly Span[] | undefined, extras: ProjectExtras): string {
+  const picture = hasCuts(keep) ? `${concatHead(keep)};${compileVideo(project, '[cutv]')}` : compileVideo(project)
+  const { finish } = project
+  const steps = [
+    ...(finish.punchIn && extras.peakSeconds !== undefined ? [punchFilter(extras.peakSeconds)] : []),
+    ...(finish.loop ? [loopTail(outputDuration(project))] : []),
+    ...(extras.subtitlesPath === undefined ? [] : [subtitleFilter(extras.subtitlesPath)]),
+  ]
+  if (steps.length === 0) return picture
+  return `${picture.slice(0, -GRAPH_TAIL.length)}${steps.join(',')},${GRAPH_TAIL}`
+}
+
+const gainFilter = ({ gainDb, muted }: ClipProject['audio']): string => (muted ? 'volume=0' : `volume=${gainDb.toFixed(2)}dB`)
+
+/** ffmpeg args that render an editor project from its horizontal source into the final 1080x1920 clip. */
+export function projectArgs(inputPath: string, project: ClipProject, outputPath: string, extras: ProjectExtras = {}): string[] {
+  const { range, source } = project
+  const keep = project.cuts.length > 0 ? shiftSpans(keptSpansOf(project), -range.start) : undefined
+  const cut = hasCuts(keep)
+  const video = projectFilter(project, keep, extras)
+  const audio = `${gainFilter(project.audio)},${audioFilter(project.finish.loop ? outputDuration(project) : undefined)}`
+  const trim = { offset: range.start - source.start, duration: range.end - range.start }
+  return [
+    '-hide_banner',
+    '-y',
+    ...trimInput(inputPath, trim),
+    '-filter_complex',
+    cut ? `${video};[cuta]${audio}[a]` : video,
+    '-map',
+    '[v]',
+    '-map',
+    cut ? '[a]' : '0:a?',
+    ...ENCODE_VIDEO,
+    ...(cut ? [] : ['-af', audio]),
+    ...ENCODE_AUDIO,
+    outputPath,
+  ]
+}
+
+/** ffmpeg args for one JPEG of the project at `outputSeconds` into the edited clip (clamped inside it). */
+export function projectPreviewArgs(inputPath: string, project: ClipProject, outputPath: string, outputSeconds: number): string[] {
+  const at = Math.min(Math.max(outputSeconds, 0), outputDuration(project) - OUTPUT_FRAME)
+  const frozen = stillAt(project, at)
+  if (!frozen) throw new Error(`No frame at ${outputSeconds}s of the clip`)
+  return [
+    '-hide_banner',
+    '-y',
+    '-ss',
+    (frozen.vod - project.source.start).toFixed(3),
+    '-i',
+    inputPath,
+    '-filter_complex',
+    compileVideo(frozen.project),
+    '-map',
+    '[v]',
+    '-frames:v',
+    '1',
+    '-an',
+    '-q:v',
+    PREVIEW_QUALITY,
     outputPath,
   ]
 }

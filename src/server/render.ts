@@ -62,7 +62,7 @@ function assertSubtitles(request: RenderRequest, deps: RenderDeps): void {
 }
 
 /** Horizontal clips have no separate source yet: keep the original cut before overwriting it. */
-async function ensureSource(dir: string, clip: RunClip, file: string): Promise<string> {
+export async function ensureSource(dir: string, clip: RunClip, file: string): Promise<string> {
   if (clip.sourceFile && clip.sourceFile !== file) return join(dir, clip.sourceFile)
   const source = join(dir, file.replace(/\.mp4$/, '.source.mp4'))
   await copyFile(join(dir, file), source)
@@ -73,7 +73,7 @@ async function ensureSource(dir: string, clip: RunClip, file: string): Promise<s
  * The ASS script lives in the system temp folder: the ffmpeg filter graph cannot quote arbitrary characters,
  * and the output folder may contain accents or quotes. Checked before minutes of transcription are spent.
  */
-function subtitleScriptPath(): string {
+export function subtitleScriptPath(): string {
   const path = join(tmpdir(), `picco-${randomUUID()}.ass`)
   if (!isSafeSubtitlePath(path)) throw new HttpError(500, `The temp folder "${tmpdir()}" has characters ffmpeg filters cannot carry; set TMPDIR to a plain path`)
   return path

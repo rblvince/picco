@@ -23,6 +23,10 @@ const MAX_OFFSET = 5000
 const MAX_PIXELS = 8000
 /** A layer's box times its largest scale must stay a sane ffmpeg scale target. */
 export const MAX_RENDER_PIXELS = 8192
+/** Frames ffmpeg holds per video layer, and for all of them together: caps memory, not just each side. */
+export const MAX_LAYER_AREA = 4096 * 4096
+export const MAX_TOTAL_AREA = 3 * MAX_LAYER_AREA
+const megapixels = (area: number): string => `${(area / 1e6).toFixed(1)} Mpx`
 /** Seconds of horizontal source a project may span; clips are cut from short exports. */
 export const MAX_SOURCE_SECONDS = 600
 const MIN_CROP = 0.01
@@ -181,6 +185,9 @@ const keyframeGaps = (layer: ParsedProject['layers'][number]): number[] =>
     return Array.isArray(value) ? value.slice(1).map((kf, i) => kf.t - (value[i]?.t ?? 0)) : []
   }) : []
 
+const scaledArea = (layer: { box: { width: number; height: number }; transform: { scale: number | readonly { readonly value: number }[] } }): number =>
+  layer.box.width * layer.box.height * peak(layer.transform.scale) ** 2
+
 const peak = (value: number | readonly { readonly value: number }[]): number =>
   typeof value === 'number' ? value : Math.max(...value.map((kf) => kf.value))
 
@@ -227,6 +234,9 @@ function projectIssues(project: ParsedProject): Issue[] {
     if (layer.kind === 'video' && Math.max(layer.box.width, layer.box.height) * peak(layer.transform.scale) > MAX_RENDER_PIXELS) {
       add(`A scaled layer cannot exceed ${MAX_RENDER_PIXELS} px`, ['layers', i, 'box'])
     }
+    if (layer.kind === 'video' && scaledArea(layer) > MAX_LAYER_AREA) {
+      add(`A scaled layer cannot exceed ${megapixels(MAX_LAYER_AREA)}`, ['layers', i, 'box'])
+    }
     const opacity = 'transform' in layer ? layer.transform.opacity : 1
     if (Array.isArray(opacity) && opacity.length > 1) {
       if (opacity.some((kf) => kf.value !== 0 && kf.value !== 1)) {
@@ -236,6 +246,8 @@ function projectIssues(project: ParsedProject): Issue[] {
       }
     }
   })
+  const totalArea = layers.reduce((sum, layer) => sum + (layer.kind === 'video' ? scaledArea(layer) : 0), 0)
+  if (totalArea > MAX_TOTAL_AREA) add(`All video layers together cannot exceed ${megapixels(MAX_TOTAL_AREA)}`, ['layers'])
   return issues
 }
 

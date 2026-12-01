@@ -170,10 +170,12 @@ export function compileVideo(project: ClipProject, input = '[0:v]'): string {
   const chains = drawn.map(
     (layer, i) => `[s${i}]${layer.kind === 'video' ? videoChain(project, spans, layer) : backdropChain(layer)}[l${i}]`,
   )
-  const base = `color=c=${BASE_COLOR}:s=${OUT_W}x${OUT_H}:r=${OUTPUT_FPS}:d=${outputDuration(project).toFixed(3)}[base]`
+  // Endless, and cut to length at the top: a base with d= stalls the loop's tpad once cuts are joined.
+  const base = `color=c=${BASE_COLOR}:s=${OUT_W}x${OUT_H}:r=${OUTPUT_FPS}[base]`
   const overlays = drawn.map(
     (layer, i) => `[${i === 0 ? 'base' : `o${i - 1}`}][l${i}]overlay=${overlayArgs(project, spans, layer)}:format=yuv444[o${i}]`,
   )
   const top = drawn.length === 0 ? 'base' : `o${drawn.length - 1}`
-  return [...split, ...chains, base, ...overlays, `[${top}]format=yuv420p[v]`].join(';')
+  const length = `trim=duration=${outputDuration(project).toFixed(4)}`
+  return [...split, ...chains, base, ...overlays, `[${top}]${length},format=yuv420p[v]`].join(';')
 }

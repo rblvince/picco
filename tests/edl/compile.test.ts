@@ -86,6 +86,12 @@ describe('compileVideo', () => {
     expect(graphOf([backdrop('bg')])).toContain('scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,scale=1080:1920')
   })
 
+  it('leaves an unblurred backdrop to the solid ink base', () => {
+    const graph = graphOf([{ ...backdrop('bg'), blur: 0 }, videoLayer('game')])
+    expect(graph).toMatch(/^\[0:v\]null\[s0\];/)
+    expect(graph).not.toContain('scale=1080:1920')
+  })
+
   it('crops the region, fits the box and draws the border', () => {
     const cover = graphOf([videoLayer('g', { crop: { x: 0.5, y: 0, width: 0.25, height: 0.5 } })])
     expect(cover).toContain('crop=w=iw*0.2500:h=ih*0.5000:x=iw*0.5000:y=ih*0.0000')

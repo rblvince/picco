@@ -3,8 +3,8 @@
  * script. Pure. The input stream already runs on output time: t = 0 is the range start, cuts removed.
  * Only numbers formatted here ever reach the graph: no user string is written into it.
  */
-import { keptSpans, spanOffsets } from '../cuts.ts'
-import { outputDuration, valueAt } from './evaluate.ts'
+import { spanOffsets } from '../cuts.ts'
+import { fadesOf, keptSpansOf, outputAt, outputDuration, valueAt } from './evaluate.ts'
 import type { Animatable, BackdropLayer, ClipProject, Ease, Keyframe, Layer, Region, Seconds, Span, VideoLayer } from './types.ts'
 
 const OUT_W = 1080
@@ -28,12 +28,6 @@ const num = (value: number): string => {
 }
 
 const even = (value: number): number => Math.max(2, Math.round(value / 2) * 2)
-
-const kept = (project: ClipProject): Span[] => keptSpans(project.range.start, project.range.end, project.cuts)
-
-/** Output seconds at VOD time `vod`: kept time before it. Monotone, so cut or outside moments clamp. */
-const outputAt = (spans: readonly Span[], vod: Seconds): Seconds =>
-  spans.reduce((sum, span) => sum + Math.min(Math.max(vod - span.start, 0), span.end - span.start), 0)
 
 function easeExpr(ease: Exclude<Ease, 'hold'>, u: string): string {
   switch (ease) {
@@ -66,7 +60,7 @@ interface Piece {
 
 /** One piece per stretch of output time between span edges and keyframes; equal neighbours merged. */
 function pieces(project: ClipProject, keyframes: readonly Keyframe[]): Piece[] {
-  const spans = kept(project)
+  const spans = keptSpansOf(project)
   const offsets = spanOffsets(spans)
   const all = spans.flatMap((span, i) => {
     const offset = offsets[i] as number
@@ -96,14 +90,9 @@ function opacityFilters(spans: readonly Span[], opacity: Animatable): string[] {
   const constant = typeof opacity === 'number' ? opacity : opacity.length === 1 ? (opacity[0] as Keyframe).value : null
   if (constant !== null) return constant >= 1 ? [] : [`colorchannelmixer=aa=${num(constant)}`]
   const keyframes = opacity as readonly Keyframe[]
-  const fades = keyframes.slice(1).flatMap((to, i) => {
-    const from = keyframes[i] as Keyframe
-    if (from.value === to.value) return []
-    const end = outputAt(spans, to.t)
-    const start = Math.max(0, from.ease === 'hold' ? end - 1 / OUTPUT_FPS : outputAt(spans, from.t))
-    const duration = Math.max(end - start, 1 / OUTPUT_FPS)
-    return [`fade=t=${to.value > from.value ? 'in' : 'out'}:st=${start.toFixed(4)}:d=${duration.toFixed(4)}:alpha=1`]
-  })
+  const fades = fadesOf(spans, keyframes).map(
+    (fade) => `fade=t=${fade.kind}:st=${fade.start.toFixed(4)}:d=${fade.duration.toFixed(4)}:alpha=1`,
+  )
   if (fades.length === 0 && (keyframes[0] as Keyframe).value === 0) return ['colorchannelmixer=aa=0.0000']
   return fades
 }
@@ -165,12 +154,13 @@ function overlayArgs(project: ClipProject, spans: readonly Span[], layer: Drawn)
   return `${position}:enable='gte(t,${num(outputAt(spans, visible.start))})*lt(t,${num(outputAt(spans, visible.end))})'`
 }
 
-const isDrawn = (layer: Layer): layer is Drawn => layer.kind === 'video' || layer.kind === 'backdrop'
+/** An unblurred backdrop is solid ink: the base already is, so it draws nothing. */
+const isDrawn = (layer: Layer): layer is Drawn => layer.kind === 'video' || (layer.kind === 'backdrop' && layer.blur > 0)
 
 /** The picture layers over a dark base, bottom to top, ending on [v]. `input` is the source stream label. */
 export function compileVideo(project: ClipProject, input = '[0:v]'): string {
   if (!INPUT_LABEL.test(input)) throw new Error(`Invalid input label "${input}"`)
-  const spans = kept(project)
+  const spans = keptSpansOf(project)
   const drawn = project.layers.filter(isDrawn)
   const split =
     drawn.length === 0 ? [] : [`${input}${drawn.length === 1 ? 'null' : `split=${drawn.length}`}${drawn.map((_, i) => `[s${i}]`).join('')}`]

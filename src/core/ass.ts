@@ -21,9 +21,11 @@ export function formatAssTime(seconds: number): string {
   return `${h}:${pad2(m)}:${pad2(s)}.${pad2(cs)}`
 }
 
-/** Free text (transcript, caption) must never become ASS override tags. */
-export const sanitizeAssText = (text: string): string =>
-  text.replace(/[\r\n]+/g, ' ').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\/g, '').toLocaleUpperCase('it-IT')
+/** Free text (transcript, caption) must never become ASS override tags. Uppercased unless told otherwise. */
+export function sanitizeAssText(text: string, upper = true): string {
+  const safe = text.replace(/[\r\n]+/g, ' ').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\/g, '')
+  return upper ? safe.toLocaleUpperCase('it-IT') : safe
+}
 
 /** A filled rectangle drawn with the ASS vector commands. */
 export const rect = (width: number, height: number): string => `m 0 0 l ${width} 0 ${width} ${height} 0 ${height}`

@@ -3,7 +3,7 @@
  * compiler's tests (sampling its expressions), so both agree on every curve. Pure, no Node imports.
  */
 import { keptSpans, spanOffsets, spansDuration } from '../cuts.ts'
-import type { Animatable, ClipProject, Ease, Keyframe, LayerKind, Seconds, TransformProp } from './types.ts'
+import type { Animatable, ClipProject, Ease, Keyframe, LayerKind, Seconds, Span, TransformProp } from './types.ts'
 import { TRANSFORM_PROPS } from './types.ts'
 
 export type ResolvedTransform = { readonly [P in TransformProp]: number }
@@ -65,7 +65,13 @@ export function evaluate(project: ClipProject, t: Seconds): ResolvedLayer[] {
   }))
 }
 
-const kept = (project: ClipProject) => keptSpans(project.range.start, project.range.end, project.cuts)
+/** The kept stretches of VOD time, in order: the range minus the cuts. */
+export const keptSpansOf = (project: ClipProject): Span[] => keptSpans(project.range.start, project.range.end, project.cuts)
+const kept = keptSpansOf
+
+/** Output seconds at VOD time `vod`: kept time before it. Monotone, so cut or outside moments clamp. */
+export const outputAt = (spans: readonly Span[], vod: Seconds): Seconds =>
+  spans.reduce((sum, span) => sum + Math.min(Math.max(vod - span.start, 0), span.end - span.start), 0)
 
 /** Seconds of the edited clip, cuts removed. */
 export const outputDuration = (project: ClipProject): Seconds => spansDuration(kept(project))
@@ -80,4 +86,25 @@ export function vodTimeAt(project: ClipProject, outputT: Seconds): Seconds | nul
   })
   if (index < 0) return null
   return (spans[index]?.start as number) + outputT - (offsets[index] as number)
+}
+
+/** One output frame (the render runs at 30 fps): the shortest fade, and how long a hold takes to jump. */
+export const OUTPUT_FRAME: Seconds = 1 / 30
+
+export interface Fade {
+  readonly kind: 'in' | 'out'
+  /** Output seconds. */
+  readonly start: Seconds
+  readonly duration: Seconds
+}
+
+/** The fades of a 0↔1 opacity ramp, in output time; a hold jumps on the frame before the next keyframe. */
+export function fadesOf(spans: readonly Span[], keyframes: readonly Keyframe[]): Fade[] {
+  return keyframes.slice(1).flatMap((to, i) => {
+    const from = keyframes[i] as Keyframe
+    if (from.value === to.value) return []
+    const end = outputAt(spans, to.t)
+    const start = Math.max(0, from.ease === 'hold' ? end - OUTPUT_FRAME : outputAt(spans, from.t))
+    return [{ kind: to.value > from.value ? 'in' : 'out', start, duration: Math.max(end - start, OUTPUT_FRAME) } as const]
+  })
 }

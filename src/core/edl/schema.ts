@@ -184,6 +184,11 @@ const keyframeGaps = (layer: ParsedProject['layers'][number]): number[] =>
 const peak = (value: number | readonly { readonly value: number }[]): number =>
   typeof value === 'number' ? value : Math.max(...value.map((kf) => kf.value))
 
+/** ffmpeg's alpha fades cannot be chained: one fade in, then one fade out, at most. */
+const FADE_PATTERNS = new Set(['0', '1', '01', '10', '010'])
+const fadePattern = (keyframes: readonly { readonly value: number }[]): string =>
+  keyframes.map((kf) => String(kf.value)).filter((value, i, all) => value !== all[i - 1]).join('')
+
 /** Invariants that need the whole project: everything timed lies inside the source. */
 function projectIssues(project: ParsedProject): Issue[] {
   const { source, range, cuts, blades, layers } = project
@@ -223,8 +228,12 @@ function projectIssues(project: ParsedProject): Issue[] {
       add(`A scaled layer cannot exceed ${MAX_RENDER_PIXELS} px`, ['layers', i, 'box'])
     }
     const opacity = 'transform' in layer ? layer.transform.opacity : 1
-    if (Array.isArray(opacity) && opacity.length > 1 && opacity.some((kf) => kf.value !== 0 && kf.value !== 1)) {
-      add('Animated opacity can only ramp between 0 and 1', ['layers', i, 'transform', 'opacity'])
+    if (Array.isArray(opacity) && opacity.length > 1) {
+      if (opacity.some((kf) => kf.value !== 0 && kf.value !== 1)) {
+        add('Animated opacity can only ramp between 0 and 1', ['layers', i, 'transform', 'opacity'])
+      } else if (!FADE_PATTERNS.has(fadePattern(opacity))) {
+        add('Animated opacity can fade in once, then out once', ['layers', i, 'transform', 'opacity'])
+      }
     }
   })
   return issues

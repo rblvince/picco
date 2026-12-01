@@ -111,6 +111,16 @@ describe('projectSchema — refuses', () => {
     )
   })
 
+  it('opacity that fades out before fading in, or fades more than once each way', () => {
+    const ramp = (...values: number[]) => values.map((value, i) => ({ t: 110 + i, value, ease: 'linear' as const }))
+    const message = 'Animated opacity can fade in once, then out once'
+    const issuesOf = (values: number[]) => issues(makeProject([videoLayer('g', { transform: still({ opacity: ramp(...values) }) })]))
+    expect(issuesOf([1, 0, 1])).toContain(message)
+    expect(issuesOf([0, 1, 0, 1])).toContain(message)
+    expect(issuesOf([0, 1, 1, 0, 0])).not.toContain(message)
+    expect(issuesOf([1, 0])).not.toContain(message)
+  })
+
   it('text that ASS cannot animate: keyframed scale or rotation, x/y on different times, more than two keyframes', () => {
     const two = (a: number, b: number) => [{ t: a, value: 1, ease: 'linear' as const }, { t: b, value: 2, ease: 'linear' as const }]
     const three = [...two(110, 111), { t: 112, value: 3, ease: 'linear' as const }]

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CommandResult } from '../../src/infra/process.ts'
 import { previewClip, renderClip } from '../../src/server/render.ts'
 import { getRun } from '../../src/server/runs.ts'
-import { makeRun, writeOutputs } from './helpers.ts'
+import { makeRun, writeOutputs, SOURCE_VIDEO } from './helpers.ts'
+const probe = async (): Promise<typeof SOURCE_VIDEO> => SOURCE_VIDEO
 
 interface Call {
   readonly cmd: string
@@ -21,7 +22,7 @@ describe('renderClip', () => {
     calls = [...calls, { cmd, args }]
     return writeOutputs(cmd, args)
   }
-  const deps = { run, ffmpeg: 'ffmpeg' }
+  const deps = { run, ffmpeg: 'ffmpeg', probe }
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'picco-render-'))
@@ -103,6 +104,7 @@ describe('renderClip', () => {
       renderClip(root, 'run1', 1, { layout: { kind: 'crop' }, start: before.start, end: before.end }, {
         run: failing,
         ffmpeg: 'ffmpeg',
+        probe,
       }),
     ).rejects.toThrow(/ffmpeg failed/)
 
@@ -152,7 +154,7 @@ describe('renderClip', () => {
       }
       return writeOutputs(cmd, args)
     }
-    const subtitleDeps = { run: runWithWhisper, ffmpeg: 'ffmpeg', subtitles }
+    const subtitleDeps = { run: runWithWhisper, ffmpeg: 'ffmpeg', subtitles, probe }
 
     it('transcribes the source and burns the cues into the vertical render', async () => {
       const dir = await makeRun(root, 'run1')
@@ -279,7 +281,7 @@ describe('previewClip', () => {
     if (output?.endsWith('.jpg')) await writeFile(output, 'fake jpeg')
     return { stdout: '', stderr: '' }
   }
-  const deps = { run, ffmpeg: 'ffmpeg' }
+  const deps = { run, ffmpeg: 'ffmpeg', probe }
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'picco-preview-'))

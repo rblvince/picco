@@ -1,7 +1,7 @@
 /**
- * The seven legacy formats (src/infra/vertical.ts layoutFilter) as EDL projects, so old clips open in
- * the editor and, once parity holds, the legacy render can go through the EDL compiler (A7).
- * The sizes mirror layoutFilter's constants; they move here for good when layoutFilter is removed.
+ * The seven legacy formats (frozen in tests/edl/legacy-filter.ts) as EDL projects, so old clips open in
+ * the editor and the legacy render goes through the same EDL compiler (A7).
+ * The sizes are the legacy constants; this module is now their only home.
  */
 import { keptSpans } from '../cuts.ts'
 import type { Layout, Region } from '../../infra/vertical.ts'

@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import { keptSpans, shiftSpans, spansDuration, toOutputTime, type Span } from '../core/cuts.ts'
 import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans } from '../core/subtitles.ts'
+import { migrateLegacy } from '../core/edl/migrate.ts'
 import { ffmpegCutArgs } from '../infra/media.ts'
 import type { CommandRunner } from '../infra/process.ts'
-import { isSafeSubtitlePath, previewArgs, verticalArgs, type Layout, type Trim } from '../infra/vertical.ts'
+import { isSafeSubtitlePath, projectArgs, projectPreviewArgs, type Layout } from '../infra/vertical.ts'
 import { transcribeClip, type SubtitleTools } from '../infra/whisper.ts'
 import { HttpError } from './errors.ts'
+import type { SourceProbe } from './projects.ts'
 import { getRun, runDir, updateClipEdit, type RunClip, type RunDetail } from './runs.ts'
 
 export const MIN_CLIP_SECONDS = 5
@@ -31,6 +33,8 @@ export interface RenderDeps {
   readonly ffmpeg: string
   /** Null or missing when whisper.cpp or its model is not installed. */
   readonly subtitles?: SubtitleTools | null
+  /** Size and frame rate of a horizontal source: legacy layouts are rendered as migrated editor projects. */
+  readonly probe: SourceProbe
 }
 
 function assertRange(clip: RunClip, { start, end }: RenderRequest): void {
@@ -79,11 +83,6 @@ export function subtitleScriptPath(): string {
   return path
 }
 
-const trimOf = (request: RenderRequest, clip: RunClip): Trim => ({
-  offset: request.start - clip.sourceStart,
-  duration: request.end - request.start,
-})
-
 /** The chat peak in seconds from the start of the edited clip, or null when the trim or a cut left it out. */
 const peakInClip = (request: RenderRequest, clip: RunClip): number | null => toOutputTime(clip.peakAt, keptOf(request))
 
@@ -96,15 +95,17 @@ function signatureOf(run: RunDetail, clip: RunClip, request: RenderRequest): Sig
   }
 }
 
-function renderArgs(source: string, request: RenderRequest, clip: RunClip, output: string, ass?: string): string[] {
-  const trim = trimOf(request, clip)
+/** The legacy request as an editor project: one compiler for old and new clips (spec §11). */
+async function renderArgs(source: string, request: RenderRequest, clip: RunClip, output: string, deps: RenderDeps, ass?: string): Promise<string[]> {
+  const { start, end, layout } = request
+  if (!layout) {
+    const offset = start - clip.sourceStart
+    return ffmpegCutArgs(source, { start: offset, end: offset + (end - start), peakAt: offset, score: clip.score }, output)
+  }
+  const legacy = { start, end, sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd, cuts: cutsOf(request), subtitles: ass !== undefined }
+  const project = migrateLegacy(layout, legacy, await deps.probe(source))
   const peak = ass ? (peakInClip(request, clip) ?? undefined) : undefined
-  const keep = cutsOf(request).length > 0 ? shiftSpans(keptOf(request), -request.start) : undefined
-  const loopDuration = ass ? spansDuration(keptOf(request)) : undefined
-  const extras = { subtitlesPath: ass, peakSeconds: peak, loopDuration, keep }
-  if (request.layout) return verticalArgs(source, request.layout, output, trim, extras)
-  const { offset, duration } = trim
-  return ffmpegCutArgs(source, { start: offset, end: offset + duration, peakAt: offset, score: clip.score }, output)
+  return projectArgs(source, project, output, { subtitlesPath: ass, peakSeconds: peak })
 }
 
 /** Writes the ASS script for the trimmed range; the transcript of the whole source is cached beside it. */
@@ -147,7 +148,7 @@ export async function renderClip(
   const ass = tools ? subtitleScriptPath() : undefined
   try {
     if (tools && ass) await writeSubtitles(source, request, clip, ass, signatureOf(run, clip, request), tools, deps)
-    await deps.run(deps.ffmpeg, renderArgs(source, request, clip, tmp, ass))
+    await deps.run(deps.ffmpeg, await renderArgs(source, request, clip, tmp, deps, ass))
     await rename(tmp, join(dir, clip.file))
   } catch (error: unknown) {
     await rm(tmp, { force: true })
@@ -175,7 +176,7 @@ export async function previewClip(
   id: string,
   rank: number,
   request: PreviewRequest,
-  deps: Pick<RenderDeps, 'run' | 'ffmpeg'>,
+  deps: Pick<RenderDeps, 'run' | 'ffmpeg' | 'probe'>,
 ): Promise<Buffer> {
   const clip = (await getRun(root, id)).clips.find((c) => c.rank === rank)
   if (!clip) throw new HttpError(404, `Clip ${rank} not found in run ${id}`)
@@ -186,9 +187,12 @@ export async function previewClip(
     throw new HttpError(409, `The source video of clip ${rank} is missing, nothing to preview`)
   })
   const at = Math.min(request.at, Math.max(0, clip.sourceEnd - clip.sourceStart - PREVIEW_END_MARGIN))
+  // the whole source as the range, so output time and source time coincide
+  const whole = { start: clip.sourceStart, end: clip.sourceEnd, sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd, cuts: [], subtitles: false }
+  const project = migrateLegacy(request.layout, whole, await deps.probe(source))
   const output = join(tmpdir(), `picco-preview-${randomUUID()}.jpg`)
   try {
-    await deps.run(deps.ffmpeg, previewArgs(source, request.layout, output, at))
+    await deps.run(deps.ffmpeg, projectPreviewArgs(source, project, output, at))
     return await readFile(output)
   } finally {
     await rm(output, { force: true })

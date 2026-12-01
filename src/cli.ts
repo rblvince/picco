@@ -4,6 +4,7 @@ import { basename, extname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { binaries } from './config.ts'
 import { formatTimestamp } from './infra/media.ts'
+import { probeVideo } from './infra/probe.ts'
 import { runCommand } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
 import { parseLayout } from './infra/vertical.ts'
@@ -83,6 +84,7 @@ async function main(): Promise<void> {
   const layout = parseLayout(values.layout, values.facecam)
   const runName = vodId ?? basename(chatFile ?? 'run', extname(chatFile ?? ''))
 
+  const bins = binaries()
   const result = await runPipeline(
     {
       ...(vodId && { vodId }),
@@ -91,10 +93,10 @@ async function main(): Promise<void> {
       outDir: resolve(values.out ?? join('output', runName)),
       maxClips: parseTop(values.top),
       cut: !values['analyze-only'],
-      bins: binaries(),
+      bins,
       layout,
     },
-    { run: runCommand, log: write },
+    { run: runCommand, log: write, probe: (path) => probeVideo(runCommand, bins.ffmpeg, path) },
   )
   printSummary(result)
 }

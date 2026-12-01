@@ -78,7 +78,7 @@ const listenPort = port(process.env.PICCO_PORT)
 const tiktok = tiktokFeature(outputRoot, listenPort)
 const captions = captionFeature(outputRoot)
 
-const media = { run: runCommand, ffmpeg: bins.ffmpeg }
+const media = { run: runCommand, ffmpeg: bins.ffmpeg, probe: (path: string) => probeVideo(runCommand, bins.ffmpeg, path) }
 const proxies = createProxies(media)
 
 const app = createApp({
@@ -87,7 +87,7 @@ const app = createApp({
   preview: (runId, rank, request) => previewClip(outputRoot, runId, rank, request, media),
   render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { ...media, subtitles }),
   projects: {
-    open: (runId, rank) => openProject(outputRoot, runId, rank, (path) => probeVideo(runCommand, bins.ffmpeg, path)),
+    open: (runId, rank) => openProject(outputRoot, runId, rank, media.probe),
     save: (runId, rank, body) => saveProject(outputRoot, runId, rank, body),
     render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles }),
     preview: (runId, rank, request) => previewProject(outputRoot, runId, rank, request, media),

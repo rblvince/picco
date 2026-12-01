@@ -26,7 +26,7 @@ describe('runPipeline', () => {
     }
     return { stdout: '', stderr: '' }
   }
-  const deps = { run: fakeRun, log: (line: string) => logs.push(line) }
+  const deps = { run: fakeRun, log: (line: string) => logs.push(line), probe: async () => ({ width: 1920, height: 1080, fps: 30 }) }
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'picco-'))

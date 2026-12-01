@@ -35,7 +35,7 @@ describe('project renders', () => {
     if (output?.endsWith('.jpg')) await writeFile(output, 'fake jpeg')
     return writeOutputs(cmd, args)
   }
-  const deps = { run, ffmpeg: 'ffmpeg' }
+  const deps = { run, ffmpeg: 'ffmpeg', probe: async () => SOURCE }
   const withWhisper = { ...deps, subtitles: { whisper: 'whisper-cli', model: '/models/model.bin' } }
 
   const projectOf = (overrides: Partial<ClipProject> = {}): ClipProject => {

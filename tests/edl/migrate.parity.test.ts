@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { compileVideo } from '../../src/core/edl/compile.ts'
 import { migrateLegacy } from '../../src/core/edl/migrate.ts'
 import { runCommand } from '../../src/infra/process.ts'
-import { verticalFilter, type Layout } from '../../src/infra/vertical.ts'
+import type { Layout } from '../../src/infra/vertical.ts'
+import { legacyLayoutGraph } from './legacy-filter.ts'
 
 const FFMPEG = resolve('bin/ffmpeg')
 /**
@@ -53,7 +54,7 @@ describe.skipIf(!existsSync(FFMPEG))('migrated formats match the legacy render (
   it.each(LAYOUTS)('$kind', async (layout) => {
     const legacy = join(dir, `${layout.kind}-legacy.png`)
     const migrated = join(dir, `${layout.kind}-edl.png`)
-    await frame(verticalFilter(layout), legacy)
+    await frame(legacyLayoutGraph(layout), legacy)
     await frame(compileVideo(migrateLegacy(layout, CLIP, SOURCE)), migrated)
     const { stderr } = await runCommand(FFMPEG, ['-hide_banner', '-i', legacy, '-i', migrated, '-lavfi', 'psnr', '-f', 'null', '-'])
     const psnr = Number(/average:(inf|[\d.]+)/.exec(stderr)?.[1]?.replace('inf', 'Infinity'))

@@ -7,7 +7,8 @@ import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } fr
 import { dropCookieJar, hasCookieJar, prepareCookieJar, sealCookieJar } from './infra/cookie-jar.ts'
 import type { CommandRunner } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
-import { verticalArgs, type Layout } from './infra/vertical.ts'
+import { migrateLegacy, type SourceVideo } from './core/edl/migrate.ts'
+import { projectArgs, type Layout } from './infra/vertical.ts'
 
 export interface Binaries {
   readonly ytDlp: string
@@ -37,6 +38,8 @@ export interface PipelineConfig {
 export interface PipelineDeps {
   readonly run: CommandRunner
   readonly log: (line: string) => void
+  /** Size and frame rate of a cut, read before it is rendered as 9:16. */
+  readonly probe: (path: string) => Promise<SourceVideo>
 }
 
 export interface ClipResult extends Clip {
@@ -164,7 +167,9 @@ async function produceClip(
   await cutClip(config, deps, clip, sourceFile)
   if (layout) {
     deps.log(`Rendering clip ${rank}/${total} as 9:16 (${layout.kind})…`)
-    await deps.run(config.bins.ffmpeg, verticalArgs(sourceFile, layout, file))
+    const whole = { start: clip.start, end: clip.end, sourceStart: clip.start, sourceEnd: clip.end, cuts: [], subtitles: false }
+    const project = migrateLegacy(layout, whole, await deps.probe(sourceFile))
+    await deps.run(config.bins.ffmpeg, projectArgs(sourceFile, project, file))
   }
   return { ...clip, rank, file, sourceFile }
 }

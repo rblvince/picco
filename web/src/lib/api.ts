@@ -70,7 +70,19 @@ async function preview(id: string, rank: number, body: { layout: VerticalLayoutI
   throw new Error(envelope?.error ?? `Anteprima non disponibile (${response.status})`)
 }
 
+/** Playback proxy of a clip's horizontal source (spec §6.1), served with Range support. */
+export const proxyUrl = (id: string, rank: number): string => `/api${run(id)}/clips/${rank}/proxy`
+
+/** Whether the proxy can be played now: 'preparing' while the server encodes it (409); other failures throw. */
+async function probeProxy(id: string, rank: number, signal?: AbortSignal): Promise<'ready' | 'preparing'> {
+  const response = await fetch(proxyUrl(id, rank), { method: 'HEAD', ...(signal && { signal }) })
+  if (response.ok) return 'ready'
+  if (response.status === 409) return 'preparing'
+  throw new ApiError(`Proxy non disponibile (${response.status})`, response.status)
+}
+
 export const api = {
+  probeProxy,
   listRuns: () => request<RunSummary[]>('/runs'),
   getRun: (id: string) => request<RunDetail>(run(id)),
   setStatus: (id: string, rank: number, status: ClipStatus) =>

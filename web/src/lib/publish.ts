@@ -8,3 +8,17 @@ export const PUBLISH_LABELS: Record<PublishState, string> = {
 }
 
 export const isPublishActive = (state: PublishState): boolean => state === 'uploading' || state === 'processing'
+
+const slug = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+/** A safe file name for the downloaded video, for uploading it by hand from the phone. */
+export function downloadName(streamer: string | null, rank: number): string {
+  const name = slug(streamer ?? '')
+  return `picco-${name === '' ? '' : `${name}-`}clip-${Math.round(rank)}.mp4`
+}

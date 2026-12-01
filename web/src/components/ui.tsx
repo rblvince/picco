@@ -22,11 +22,15 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly size?: keyof typeof SIZES
 }
 
+/** Button look for elements that are not buttons, such as a download link. */
+export const buttonClass = (tone: Tone = 'neutral', size: keyof typeof SIZES = 'md'): string =>
+  `inline-flex items-center justify-center rounded-[4px] font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${SIZES[size]} ${TONES[tone]}`
+
 export function Button({ tone = 'neutral', size = 'md', className = '', type = 'button', ...props }: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded-[4px] font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${SIZES[size]} ${TONES[tone]} ${className}`}
+      className={`${buttonClass(tone, size)} ${className}`}
       {...props}
     />
   )

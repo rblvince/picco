@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { buildCaption, MAX_CAPTION_LENGTH } from '../../../src/core/caption.ts'
-import { api, errorMessage, type PublishJob, type RunClip } from '../lib/api.ts'
-import { PUBLISH_LABELS, isPublishActive } from '../lib/publish.ts'
+import { api, errorMessage, mediaUrl, type PublishJob, type RunClip } from '../lib/api.ts'
+import { PUBLISH_LABELS, downloadName, isPublishActive } from '../lib/publish.ts'
 import { Icon } from './icons.tsx'
-import { Button, ErrorNote } from './ui.tsx'
+import { Button, ErrorNote, buttonClass } from './ui.tsx'
 
 const FLASH_MS = 2000
 
@@ -32,6 +32,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const flashTimer = useRef<number | undefined>(undefined)
   const captionId = useId()
   const counterId = useId()
+  const manualId = useId()
 
   const active = job !== null && isPublishActive(job.state)
   const dirty = draft.trim() !== savedCaption.trim()
@@ -173,6 +174,27 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
             </button>
           ))}
         </fieldset>
+      )}
+
+      {clip.file && (
+        <section aria-labelledby={manualId} className="space-y-2 border-t border-line pt-4">
+          <h3 id={manualId} className="font-semibold text-ink">
+            Pubblica a mano
+          </h3>
+          <p className="text-xs text-ink-2">
+            Finché TikTok non approva Picco, le bozze inviate possono non aprirsi. Scarichi il video, lo passi al telefono (per esempio con AirDrop), lo carichi dall’app TikTok e incolli la didascalia.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <a href={mediaUrl(runId, clip.file, clip.version)} download={downloadName(streamer, clip.rank)} className={buttonClass('neutral', 'sm')}>
+              <Icon name="download" />
+              Scarica il video
+            </a>
+            <Button size="sm" onClick={copy}>
+              <Icon name="copy" />
+              Copia la didascalia
+            </Button>
+          </div>
+        </section>
       )}
 
       <div className="space-y-2 border-t border-line pt-4">

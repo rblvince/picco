@@ -157,7 +157,10 @@ function overlayArgs(project: ClipProject, spans: readonly Span[], layer: Drawn)
 /** An unblurred backdrop is solid ink: the base already is, so it draws nothing. */
 const isDrawn = (layer: Layer): layer is Drawn => layer.kind === 'video' || (layer.kind === 'backdrop' && layer.blur > 0)
 
-/** The picture layers over a dark base, bottom to top, ending on [v]. `input` is the source stream label. */
+/**
+ * The picture layers over a dark base, bottom to top, ending on [v]. `input` is the source stream label.
+ * Overlays composite in yuv444: in yuv420 ffmpeg snaps odd offsets to the chroma grid, a 1 px shift.
+ */
 export function compileVideo(project: ClipProject, input = '[0:v]'): string {
   if (!INPUT_LABEL.test(input)) throw new Error(`Invalid input label "${input}"`)
   const spans = keptSpansOf(project)
@@ -169,7 +172,7 @@ export function compileVideo(project: ClipProject, input = '[0:v]'): string {
   )
   const base = `color=c=${BASE_COLOR}:s=${OUT_W}x${OUT_H}:r=${OUTPUT_FPS}:d=${outputDuration(project).toFixed(3)}[base]`
   const overlays = drawn.map(
-    (layer, i) => `[${i === 0 ? 'base' : `o${i - 1}`}][l${i}]overlay=${overlayArgs(project, spans, layer)}[o${i}]`,
+    (layer, i) => `[${i === 0 ? 'base' : `o${i - 1}`}][l${i}]overlay=${overlayArgs(project, spans, layer)}:format=yuv444[o${i}]`,
   )
   const top = drawn.length === 0 ? 'base' : `o${drawn.length - 1}`
   return [...split, ...chains, base, ...overlays, `[${top}]format=yuv420p[v]`].join(';')

@@ -71,6 +71,11 @@ describe('compileVideo', () => {
     expect(graph).toMatch(/format=yuv420p\[v\]$/)
   })
 
+  it('composites in yuv444, so a layer at an odd pixel offset is not snapped to the chroma grid', () => {
+    const graph = compileVideo(makeProject([backdrop('bg'), videoLayer('game')]))
+    expect(graph.match(/overlay=[^[]*/g)?.every((overlay) => overlay.endsWith(':format=yuv444'))).toBe(true)
+  })
+
   it('leaves texts and shapes to the ASS script', () => {
     const graph = graphOf([videoLayer('game'), textLayer('title'), rectLayer('bar')])
     expect(graph).toMatch(/^\[0:v\]null\[s0\];/)

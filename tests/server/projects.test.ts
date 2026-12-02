@@ -56,13 +56,40 @@ describe('clip projects', () => {
       await expect(openProject(root, 'run1', 1, probe)).rejects.toMatchObject({ status: 409 })
     })
 
-    it('reports a damaged project file instead of serving it', async () => {
+    it('falls back to the legacy edit when the project file is damaged, so the clip stays editable', async () => {
       await writeFile(join(dir, 'clip-01.project.json'), '{"version":1,"layers":"nope"}')
-      await expect(openProject(root, 'run1', 1, probe)).rejects.toMatchObject({ status: 500 })
+
+      expect(await openProject(root, 'run1', 1, probe)).toMatchObject({ revision: 0, preset: 'blur' })
+
+      await writeFile(join(dir, 'clip-01.project.json'), '{not json')
+      expect(await openProject(root, 'run1', 1, probe)).toMatchObject({ revision: 0 })
+    })
+
+    it('reopens a project saved before the clip was cut again as the new cut, keeping its revision', async () => {
+      await saveProject(root, 'run1', 1, projectOf())
+      const analysisPath = join(dir, 'analysis.json')
+      const analysis = JSON.parse(await readFile(analysisPath, 'utf8'))
+      analysis.clips[0].sourceStart -= 5
+      await writeFile(analysisPath, JSON.stringify(analysis))
+      const recut = (await getRun(root, 'run1')).clips[0]!
+
+      const project = await openProject(root, 'run1', 1, probe)
+
+      expect(project).toMatchObject({ revision: 1, source: { start: recut.sourceStart } })
+      await expect(saveProject(root, 'run1', 1, project)).resolves.toEqual({ revision: 2 })
     })
   })
 
   describe('saveProject', () => {
+    it('saves over a damaged project file from revision 0, keeping the damaged copy aside', async () => {
+      await writeFile(join(dir, 'clip-01.project.json'), '{not json')
+
+      expect(await saveProject(root, 'run1', 1, projectOf())).toEqual({ revision: 1 })
+
+      expect(await readFile(join(dir, 'clip-01.project.json.bad'), 'utf8')).toBe('{not json')
+      expect(JSON.parse(await readFile(join(dir, 'clip-01.project.json'), 'utf8')).revision).toBe(1)
+    })
+
     it('stores the project atomically beside the clip with the next revision', async () => {
       expect(await saveProject(root, 'run1', 1, projectOf())).toEqual({ revision: 1 })
       expect(await saveProject(root, 'run1', 1, { ...projectOf(), revision: 1 })).toEqual({ revision: 2 })

@@ -33,6 +33,8 @@ export interface RenderDeps {
   readonly ffmpeg: string
   /** Null or missing when whisper.cpp or its model is not installed. */
   readonly subtitles?: SubtitleTools | null
+  /** Runs the transcription (minutes on a long clip); falls back to `run`. */
+  readonly transcribe?: CommandRunner
   /** Size and frame rate of a horizontal source: legacy layouts are rendered as migrated editor projects. */
   readonly probe: SourceProbe
 }
@@ -69,7 +71,15 @@ function assertSubtitles(request: RenderRequest, deps: RenderDeps): void {
 export async function ensureSource(dir: string, clip: RunClip, file: string): Promise<string> {
   if (clip.sourceFile && clip.sourceFile !== file) return join(dir, clip.sourceFile)
   const source = join(dir, file.replace(/\.mp4$/, '.source.mp4'))
-  await copyFile(join(dir, file), source)
+  // Copied under a temporary name, so an interrupted copy never passes for the source.
+  const tmp = `${source}.tmp`
+  try {
+    await copyFile(join(dir, file), tmp)
+    await rename(tmp, source)
+  } catch (error: unknown) {
+    await rm(tmp, { force: true })
+    throw error
+  }
   return source
 }
 
@@ -118,7 +128,7 @@ async function writeSubtitles(
   tools: SubtitleTools,
   deps: RenderDeps,
 ): Promise<void> {
-  const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...tools, ffmpeg: deps.ffmpeg, run: deps.run })
+  const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...tools, ffmpeg: deps.ffmpeg, run: deps.transcribe ?? deps.run })
   const kept = keptOf(request)
   const cues = groupCues(wordsInSpans(words, shiftSpans(kept, -clip.sourceStart)))
   await writeFile(assPath, buildAss(cues, { durationSeconds: spansDuration(kept), signature }))

@@ -3,7 +3,6 @@
  * run id and rank; writes are queued per clip and atomic, and a stale revision is refused so two tabs
  * never silently overwrite each other.
  */
-import { existsSync } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { z } from 'zod'
@@ -32,37 +31,51 @@ async function findClip(root: string, id: string, rank: number): Promise<RunClip
   return clip
 }
 
-async function readStored(dir: string, rank: number): Promise<ClipProject | null> {
-  const path = projectFile(dir, rank)
-  if (!existsSync(path)) return null
-  let raw: unknown
+/** What lies on disk: nothing, a valid project, or a file that no longer parses (hand-edited, cut short). */
+type Stored = { readonly kind: 'none' } | { readonly kind: 'ok'; readonly project: ClipProject } | { readonly kind: 'damaged' }
+
+const isMissing = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
+
+async function readStored(dir: string, rank: number): Promise<Stored> {
+  let text: string
   try {
-    raw = JSON.parse(await readFile(path, 'utf8'))
-  } catch {
-    throw new HttpError(500, `Project of clip ${rank} is unreadable`)
+    text = await readFile(projectFile(dir, rank), 'utf8')
+  } catch (error: unknown) {
+    if (isMissing(error)) return { kind: 'none' }
+    throw error
   }
-  const parsed = projectSchema.safeParse(raw)
-  if (!parsed.success) throw new HttpError(500, `Project of clip ${rank} is malformed`)
-  return parsed.data
+  try {
+    const parsed = projectSchema.safeParse(JSON.parse(text))
+    return parsed.success ? { kind: 'ok', project: parsed.data } : { kind: 'damaged' }
+  } catch {
+    return { kind: 'damaged' }
+  }
 }
 
-/** The saved project of a clip, or its legacy edit migrated on the fly (nothing is written). */
+const fitsClip = (project: ClipProject, clip: RunClip): boolean =>
+  project.source.start === clip.sourceStart && project.source.end === clip.sourceEnd
+
+/**
+ * The saved project of a clip, or its legacy edit migrated on the fly (nothing is written). A damaged file, or
+ * one saved before the clip was cut again, opens as the legacy edit too, so the clip is never stuck; the
+ * revision stays the stored one so the first save is accepted.
+ */
 export async function openProject(root: string, id: string, rank: number, probe: SourceProbe): Promise<ClipProject> {
   const dir = runDir(root, id)
   const clip = await findClip(root, id, rank)
   const stored = await readStored(dir, rank)
-  if (stored) return stored
+  if (stored.kind === 'ok' && fitsClip(stored.project, clip)) return stored.project
   if (!clip.sourceFile) throw new HttpError(409, `Clip ${rank} was never cut, so there is nothing to edit`)
   const source = await probe(join(dir, clip.sourceFile))
-  return migrateLegacy(clip.layout ?? { kind: 'blur' }, clip, source)
+  const migrated = migrateLegacy(clip.layout ?? { kind: 'blur' }, clip, source)
+  return stored.kind === 'ok' ? { ...migrated, revision: stored.project.revision } : migrated
 }
 
 /** Validates an untrusted project against its clip; 400 with the field path when it does not fit. */
 export function validateProject(input: unknown, clip: RunClip): ClipProject {
   const parsed = projectSchema.safeParse(input)
   if (!parsed.success) throw new HttpError(400, issueMessage(parsed.error))
-  const { source } = parsed.data
-  if (source.start !== clip.sourceStart || source.end !== clip.sourceEnd) {
+  if (!fitsClip(parsed.data, clip)) {
     throw new HttpError(400, 'source: does not match the source of this clip')
   }
   return parsed.data
@@ -72,11 +85,14 @@ export function saveProject(root: string, id: string, rank: number, input: unkno
   const dir = runDir(root, id)
   return queued(`${dir}#project-${rank}`, async () => {
     const project = validateProject(input, await findClip(root, id, rank))
-    const current = (await readStored(dir, rank))?.revision ?? 0
+    const stored = await readStored(dir, rank)
+    const current = stored.kind === 'ok' ? stored.project.revision : 0
     if (project.revision !== current) throw new HttpError(409, 'The project changed in another tab: reload it before saving')
 
     const next: ClipProject = { ...project, revision: current + 1 }
     const path = projectFile(dir, rank)
+    // Never overwrite a damaged file outright: it is set aside, in case it can be recovered by hand.
+    if (stored.kind === 'damaged') await rename(path, `${path}.bad`)
     const tmp = `${path}.tmp`
     try {
       await writeFile(tmp, JSON.stringify(next, null, 2))

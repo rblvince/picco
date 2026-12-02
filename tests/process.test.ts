@@ -26,6 +26,15 @@ describe('runCommand', () => {
 })
 
 describe('createCommandRunner', () => {
+  it('refuses a concurrency cap that would let nothing run', () => {
+    expect(() => createCommandRunner({ maxConcurrent: 0 })).toThrow(/at least 1/)
+    expect(() => createCommandRunner({ maxConcurrent: 1.5 })).toThrow(/at least 1/)
+  })
+
+  it('names the signal that killed a command instead of a null exit code', async () => {
+    await expect(runCommand(process.execPath, ['-e', 'process.kill(process.pid, "SIGTERM")'])).rejects.toThrow(/killed by SIGTERM/)
+  })
+
   it('kills a command that outlives its time limit', async () => {
     const run = createCommandRunner({ timeoutMs: 200 })
     const started = Date.now()

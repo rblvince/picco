@@ -139,7 +139,9 @@ const roundTime = (t: number): number => Math.round(t * 1000) / 1000
 /** The pop-in ends on the peak, kept inside the range so its two keyframes never meet. */
 function popSpan(range: Span, peakAt: number | null): Span {
   const peak = Math.min(range.end, Math.max(range.start + POP_SECONDS, peakAt ?? range.start))
-  return { start: roundTime(Math.max(range.start, peak - POP_SECONDS)), end: roundTime(peak) }
+  // Rounded to the millisecond, then clamped again: rounding alone can step just outside the range.
+  const inRange = (t: number): number => Math.min(range.end, Math.max(range.start, roundTime(t)))
+  return { start: inRange(peak - POP_SECONDS), end: inRange(peak) }
 }
 
 function focus(project: ClipProject, ctx: PresetContext): ClipProject {

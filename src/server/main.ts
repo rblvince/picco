@@ -87,6 +87,9 @@ const captions = captionFeature(outputRoot)
 const ENCODE_TIMEOUT_MS = 10 * 60 * 1000
 const MAX_ENCODES = 3
 const encode = createCommandRunner({ timeoutMs: ENCODE_TIMEOUT_MS, maxConcurrent: MAX_ENCODES })
+/** Whisper gets its own lane: one at a time, with a looser limit, so it neither starves encodes nor gets killed early. */
+const TRANSCRIBE_TIMEOUT_MS = 30 * 60 * 1000
+const transcribe = createCommandRunner({ timeoutMs: TRANSCRIBE_TIMEOUT_MS, maxConcurrent: 1 })
 const media = { run: encode, ffmpeg: bins.ffmpeg, probe: (path: string) => probeVideo(encode, bins.ffmpeg, path) }
 const proxies = createProxies(media)
 
@@ -94,11 +97,11 @@ const app = createApp({
   outputRoot,
   jobs: createJobManager({ outputRoot, bins, run: runCommand }),
   preview: (runId, rank, request) => previewClip(outputRoot, runId, rank, request, media),
-  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { ...media, subtitles }),
+  render: (runId, rank, request) => renderClip(outputRoot, runId, rank, request, { ...media, subtitles, transcribe }),
   projects: {
     open: (runId, rank) => openProject(outputRoot, runId, rank, media.probe),
     save: (runId, rank, body) => saveProject(outputRoot, runId, rank, body),
-    render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles }),
+    render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles, transcribe }),
     preview: (runId, rank, request) => previewProject(outputRoot, runId, rank, request, media),
     proxy: (runId, rank) => proxies.path(outputRoot, runId, rank),
   },

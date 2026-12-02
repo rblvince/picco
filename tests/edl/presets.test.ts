@@ -109,6 +109,16 @@ describe('applyPreset: focus', () => {
     expect(Array.isArray(game.transform.scale) && game.transform.scale[0]?.t).toBe(110)
   })
 
+  it('never rounds a pop-in keyframe outside a range that does not start on a millisecond', () => {
+    const range = { start: 110.0004, end: 139.9996 }
+    for (const peakAt of [110.1, 150]) {
+      const game = video(applyPreset(makeProject(undefined, { range }), 'focus', ctx({ peakAt })).layers, 'game')
+      const times = Array.isArray(game.transform.scale) ? game.transform.scale.map((key) => key.t) : []
+      expect(times.every((t) => t >= range.start && t <= range.end)).toBe(true)
+      expect(game.visible?.start).toBeGreaterThanOrEqual(range.start)
+    }
+  })
+
   it('warns when the cam region is too short to fill the frame sharply', () => {
     const source = makeProject().source
     expect(focusTooSoft({ ...CAM, height: 0.5 }, source)).toBe(true)

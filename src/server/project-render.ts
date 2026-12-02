@@ -46,7 +46,7 @@ function legacyLayoutOf(project: ClipProject, clip: RunClip): Layout | null {
 
 async function captionCues(source: string, kept: readonly Span[], clip: RunClip, deps: RenderDeps): Promise<Cue[]> {
   if (!deps.subtitles) throw new HttpError(503, 'Subtitles unavailable: install whisper-cpp and its model (see PICCO_WHISPER_MODEL)')
-  const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...deps.subtitles, ffmpeg: deps.ffmpeg, run: deps.run })
+  const words = await transcribeClip(source, source.replace(/\.mp4$/, ''), { ...deps.subtitles, ffmpeg: deps.ffmpeg, run: deps.transcribe ?? deps.run })
   return groupCues(wordsInSpans(words, shiftSpans(kept, -clip.sourceStart)))
 }
 

@@ -39,19 +39,21 @@ function spawnCommand(cmd: string, args: readonly string[], timeoutMs: number | 
       reject(new Error(reason))
     })
 
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer)
       const out = Buffer.concat(stdout).toString('utf8')
       const err = Buffer.concat(stderr).toString('utf8')
       if (timedOut) return reject(new Error(`${cmd} timed out after ${(timeoutMs ?? 0) / 1000} s`))
       if (code === 0) return resolve({ stdout: out, stderr: err })
-      reject(new Error(`${cmd} failed with exit code ${code}: ${err.slice(-STDERR_TAIL_CHARS).trim()}`))
+      const how = code === null ? `killed by ${signal ?? 'a signal'}` : `exit code ${code}`
+      reject(new Error(`${cmd} failed with ${how}: ${err.slice(-STDERR_TAIL_CHARS).trim()}`))
     })
   })
 }
 
 /** A slot gate: `acquire` resolves when fewer than `limit` holders are active; `release` lets the next one in. */
 function createGate(limit: number): { acquire: () => Promise<void>; release: () => void } {
+  if (!Number.isInteger(limit) || limit < 1) throw new Error(`maxConcurrent must be a whole number of at least 1, got ${limit}`)
   let active = 0
   let waiting: Array<() => void> = []
   return {

@@ -12,7 +12,7 @@ import { Button, ErrorNote, Kbd } from './ui.tsx'
 
 const STEP_META: Record<Step, { readonly label: string; readonly icon: IconName }> = {
   review: { label: 'Rivedi', icon: 'eye' },
-  trim: { label: 'Ritaglia', icon: 'scissors' },
+  trim: { label: 'Monta', icon: 'scissors' },
   publish: { label: 'Pubblica', icon: 'send' },
 }
 
@@ -26,7 +26,7 @@ interface StepNavProps {
   readonly onStep: (step: Step) => void
 }
 
-/** Rivedi → Ritaglia → Pubblica: the current step is the yellow sign, finished ones carry a check. */
+/** Rivedi → Monta → Pubblica: the current step is the yellow sign, finished ones carry a check. */
 export function StepNav({ clip, flags, step, onStep }: StepNavProps) {
   return (
     <ol className="grid grid-cols-3 gap-1">

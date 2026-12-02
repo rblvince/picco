@@ -53,3 +53,14 @@ export function volumeOf(audio: ClipProject['audio']): number {
   if (audio.muted) return 0
   return Math.min(1, Math.max(0, 10 ** (audio.gainDb / 20)))
 }
+
+/** Playing backwards: `vod` itself inside a kept span, the end of the previous one from a cut, null before the clip. */
+export function reverseLanding(project: ClipProject, vod: number): number | null {
+  let landing: number | null = null
+  for (const span of keptSpansOf(project)) {
+    if (vod < span.start) return landing
+    if (vod <= span.end) return vod
+    landing = span.end
+  }
+  return landing
+}

@@ -208,7 +208,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
       </div>
       {!clip.subtitles && (
         <p className="rounded-[4px] bg-sign-dim px-3 py-2 text-sm text-sign">
-          Per TikTok servono i sottotitoli: torni al passo «Ritaglia», lasci attivi i sottotitoli e salvi il render.
+          Per TikTok servono i sottotitoli: torni al passo «Monta», lasci attivi i sottotitoli e salvi il render.
         </p>
       )}
       {job?.error && <ErrorNote>{job.error}</ErrorNote>}

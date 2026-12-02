@@ -9,7 +9,7 @@ import { useAsync } from '../lib/useAsync.ts'
 import { latestJobs, neighbour, runProgress } from '../lib/workflow.ts'
 import { ActivityChart } from './ActivityChart.tsx'
 import { ClipRail } from './ClipRail.tsx'
-import { ClipWorkspace, type Draft } from './ClipWorkspace.tsx'
+import { ClipWorkspace } from './ClipWorkspace.tsx'
 import { Icon } from './icons.tsx'
 import { ErrorNote } from './ui.tsx'
 
@@ -59,16 +59,6 @@ export function RunPage({ id, clip: routeClip }: { readonly id: string; readonly
   }, [anyRendering, id])
 
   const onJobChange = useCallback((job: PublishJob) => setJobOverlay((current) => ({ ...current, [job.rank]: job })), [])
-
-  /** Unsaved edits per clip, so moving to another clip and back loses nothing. */
-  const [drafts, setDrafts] = useState<Readonly<Record<number, Draft>>>({})
-  const onDraftChange = useCallback((rank: number, draft: Draft | null) => {
-    setDrafts((current) => {
-      if ((current[rank] ?? null) === draft) return current
-      const { [rank]: _dropped, ...rest } = current
-      return draft === null ? rest : { ...rest, [rank]: draft }
-    })
-  }, [])
 
   /** Follows every send in progress, whichever clip is on screen. */
   const allJobs = run ? { ...latestJobs(published.data ?? [], run.id), ...jobOverlay } : {}
@@ -157,8 +147,7 @@ export function RunPage({ id, clip: routeClip }: { readonly id: string; readonly
             job={jobs[selected.rank] ?? null}
             onChange={replaceClip}
             onJobChange={onJobChange}
-            savedDraft={drafts[selected.rank] ?? null}
-            onDraftChange={onDraftChange}
+            chat={{ buckets: run.buckets, bucketSeconds: run.bucketSeconds }}
             onPrev={go(neighbour(ranks, selected.rank, -1))}
             onNext={go(neighbour(ranks, selected.rank, 1))}
           />

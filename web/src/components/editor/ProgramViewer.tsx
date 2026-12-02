@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ClipProject } from '../../lib/api.ts'
 import { CANVAS, drawPlan } from '../../lib/editor/draw.ts'
 import { paint, type Scratch } from '../../lib/editor/paint.ts'
 import { clockAt, formatClock, mediaOf, playbackStep, vodAtOutput, vodOf, volumeOf } from '../../lib/editor/playback.ts'
+import type { Transport } from '../../lib/editor/transport.ts'
 import { outputDuration } from '../../../../src/core/edl/evaluate.ts'
 import { Icon } from '../icons.tsx'
 import { Button, ErrorNote } from '../ui.tsx'
@@ -11,6 +12,8 @@ type Props = {
   readonly project: ClipProject
   /** The playback proxy of the clip's horizontal source. */
   readonly src: string
+  /** The shared playhead: this viewer drives the media, the timeline and the keys move it. */
+  readonly transport: Transport
 }
 
 /** The browser has a decoded frame to draw (HTMLMediaElement.HAVE_CURRENT_DATA). */
@@ -24,14 +27,14 @@ const supportsFrameCallback = (): boolean => 'requestVideoFrameCallback' in HTML
  * skipped while playing, the clock in output time. Every frame reads the latest project from a ref, so
  * an edit shows on the next frame without restarting playback.
  */
-export function ProgramViewer({ project, src }: Props) {
+export function ProgramViewer({ project, src, transport }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const clock = useRef<HTMLSpanElement>(null)
   const scrub = useRef<HTMLInputElement>(null)
   const scratch = useRef<Scratch | null>(null)
   const latest = useRef(project)
-  const [playing, setPlaying] = useState(false)
+  const playing = useSyncExternalStore(transport.subscribe, () => transport.rate() !== 0)
   const [error, setError] = useState<string | null>(null)
   const duration = outputDuration(project)
 
@@ -58,7 +61,8 @@ export function ProgramViewer({ project, src }: Props) {
     const shown = clockAt(current, vod)
     if (clock.current) clock.current.textContent = formatClock(shown)
     if (scrub.current) scrub.current.value = String(shown)
-  }, [])
+    transport.publish(vod)
+  }, [transport])
 
   // An edit repaints at once, even while paused; the audio follows the project's gain.
   useEffect(() => {
@@ -86,13 +90,15 @@ export function ProgramViewer({ project, src }: Props) {
     const toStart = (): void => {
       element.currentTime = mediaOf(latest.current, latest.current.range.start)
     }
-    const onPlay = (): void => setPlaying(true)
-    const onPause = (): void => setPlaying(false)
+    // The clip's end pauses the media itself: forward playback is over. Backwards play keeps it paused on purpose.
+    const onPause = (): void => {
+      if (transport.rate() > 0) transport.stop()
+    }
     const onError = (): void => setError('Il proxy non si riesce a riprodurre.')
     element.addEventListener('loadedmetadata', toStart)
     element.addEventListener('seeked', frame)
     element.addEventListener('loadeddata', frame)
-    element.addEventListener('play', onPlay)
+    transport.attach(element)
     element.addEventListener('pause', onPause)
     element.addEventListener('error', onError)
     schedule()
@@ -103,29 +109,15 @@ export function ProgramViewer({ project, src }: Props) {
       element.removeEventListener('loadedmetadata', toStart)
       element.removeEventListener('seeked', frame)
       element.removeEventListener('loadeddata', frame)
-      element.removeEventListener('play', onPlay)
+      transport.attach(null)
       element.removeEventListener('pause', onPause)
       element.removeEventListener('error', onError)
     }
-  }, [src, frame])
-
-  const toggle = (): void => {
-    const element = video.current
-    if (!element) return
-    if (!element.paused) {
-      element.pause()
-      return
-    }
-    const current = latest.current
-    if (playbackStep(current, vodOf(current, element.currentTime)).kind === 'end') {
-      element.currentTime = mediaOf(current, current.range.start)
-    }
-    element.play().catch(() => setError('Il browser ha bloccato la riproduzione: riprovi con un clic.'))
-  }
+  }, [src, frame, transport])
 
   const seekOutput = (seconds: number): void => {
-    const element = video.current
-    if (element) element.currentTime = mediaOf(latest.current, vodAtOutput(latest.current, seconds))
+    transport.stop()
+    transport.seek(vodAtOutput(latest.current, seconds))
   }
 
   return (
@@ -136,12 +128,12 @@ export function ProgramViewer({ project, src }: Props) {
           width={CANVAS.width}
           height={CANVAS.height}
           aria-label="Anteprima del montaggio"
-          className="aspect-[9/16] h-[min(72vh,780px)] w-auto"
+          className="aspect-[9/16] h-[min(52vh,640px)] w-auto"
         />
         <video ref={video} src={src} preload="auto" playsInline className="pointer-events-none fixed size-px opacity-0" aria-hidden="true" />
       </div>
       <figcaption className="flex items-center gap-3">
-        <Button tone="quiet" size="sm" onClick={toggle} aria-label={playing ? 'Pausa' : 'Riproduci'}>
+        <Button tone="quiet" size="sm" onClick={transport.toggle} aria-label={playing ? 'Pausa' : 'Riproduci'}>
           <Icon name={playing ? 'pause' : 'play'} />
         </Button>
         <input

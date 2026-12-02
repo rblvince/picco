@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockAt, formatClock, mediaOf, playbackStep, vodAtOutput, vodOf, volumeOf } from '../../web/src/lib/editor/playback.ts'
+import { clockAt, formatClock, mediaOf, playbackStep, reverseLanding, vodAtOutput, vodOf, volumeOf } from '../../web/src/lib/editor/playback.ts'
 import { makeProject } from '../edl/fixtures.ts'
 
 /** Range 110–140 with 115–120 cut: 25 s of output. */
@@ -49,5 +49,12 @@ describe('playback', () => {
     expect(volumeOf({ gainDb: -6, muted: false })).toBeCloseTo(0.501, 3)
     expect(volumeOf({ gainDb: 6, muted: false })).toBe(1)
     expect(volumeOf({ gainDb: 0, muted: true })).toBe(0)
+  })
+
+  it('plays backwards over cuts by landing at the end of the previous kept span', () => {
+    expect(reverseLanding(project, 125)).toBe(125)
+    expect(reverseLanding(project, 117)).toBe(115)
+    expect(reverseLanding(project, 145)).toBe(140)
+    expect(reverseLanding(project, 109)).toBeNull()
   })
 })

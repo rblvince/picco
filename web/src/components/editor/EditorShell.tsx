@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { bladeSegments, setFinish } from '../../../../src/core/edl/ops.ts'
+import { bladeSegments } from '../../../../src/core/edl/ops.ts'
 import type { Span } from '../../../../src/core/edl/types.ts'
 import { outputDuration } from '../../../../src/core/edl/evaluate.ts'
 import { api, errorMessage, type ClipProject, type RunClip } from '../../lib/api.ts'
@@ -13,6 +13,7 @@ import { useProjectHistory } from '../../lib/editor/useProjectHistory.ts'
 import { useProxy } from '../../lib/editor/useProxy.ts'
 import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
+import { Inspector } from './Inspector.tsx'
 import { ProgramViewer } from './ProgramViewer.tsx'
 import { SourceViewer } from './SourceViewer.tsx'
 import { Timeline } from './Timeline.tsx'
@@ -166,16 +167,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
               </Button>
             </div>
           )}
-          <label className="flex items-start gap-2 text-sm text-ink-2">
-            <input
-              type="checkbox"
-              checked={project.finish.subtitles}
-              disabled={locked}
-              onChange={(event) => history.apply((p) => setFinish(p, { subtitles: event.target.checked }))}
-              className="mt-0.5 size-4 accent-(--color-sign)"
-            />
-            <span>Sottotitoli automatici (servono per TikTok)</span>
-          </label>
+          <Inspector project={project} transport={transport} history={history} selected={layerId} onSelect={setLayerId} disabled={locked} />
           <div className="flex gap-2">
             <Button tone="quiet" size="sm" disabled={!history.canUndo || locked} onClick={history.undo} aria-label="Annulla">
               <Icon name="reset" />

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { Home } from './components/Home.tsx'
+import { LibraryPage } from './components/LibraryPage.tsx'
 import { RunPage } from './components/RunPage.tsx'
-import { parseRoute } from './lib/route.ts'
+import { LIBRARY_HASH, parseRoute } from './lib/route.ts'
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener('hashchange', onChange)
@@ -23,10 +24,24 @@ export function App() {
             Picco
           </a>
           <span className="hidden text-sm text-ink-3 sm:inline">clip dai picchi della chat</span>
+          <nav aria-label="Sezioni" className="ml-auto flex items-center gap-1 text-sm">
+            <a href="#/" aria-current={route.page === 'home' ? 'page' : undefined} className="rounded-[4px] px-2.5 py-1.5 text-ink-2 hover:text-white aria-[current=page]:text-white">
+              Analisi
+            </a>
+            <a href={LIBRARY_HASH} aria-current={route.page === 'library' ? 'page' : undefined} className="rounded-[4px] px-2.5 py-1.5 text-ink-2 hover:text-white aria-[current=page]:text-white">
+              Libreria
+            </a>
+          </nav>
         </div>
       </header>
       <main className={`mx-auto px-4 py-6 sm:px-6 ${wide ? 'max-w-[1680px]' : 'max-w-6xl sm:py-10'}`}>
-        {route.page === 'run' ? <RunPage key={route.id} id={route.id} clip={route.clip} /> : <Home />}
+        {route.page === 'run' ? (
+          <RunPage key={route.id} id={route.id} clip={route.clip} />
+        ) : route.page === 'library' ? (
+          <LibraryPage />
+        ) : (
+          <Home />
+        )}
       </main>
     </div>
   )

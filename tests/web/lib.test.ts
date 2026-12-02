@@ -17,6 +17,7 @@ describe('parseRoute', () => {
     expect(parseRoute('')).toEqual({ page: 'home' })
     expect(parseRoute('#/')).toEqual({ page: 'home' })
     expect(parseRoute('#/runs/2001234567-20261118-101500')).toEqual({ page: 'run', id: '2001234567-20261118-101500', clip: null })
+    expect(parseRoute('#/libreria')).toEqual({ page: 'library' })
   })
 
   it('falls back to home for unknown or unsafe hashes', () => {

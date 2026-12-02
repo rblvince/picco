@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import type { Span } from '../core/cuts.ts'
-import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, join, sep } from 'node:path'
 import { z } from 'zod'
 import type { Bucket, Peak } from '../core/types.ts'
 import type { Layout } from '../infra/vertical.ts'
@@ -106,7 +106,7 @@ async function readJson<T>(path: string, schema: z.ZodType<T>, what: string): Pr
   try {
     raw = JSON.parse(await readFile(path, 'utf8'))
   } catch (error: unknown) {
-    throw new HttpError(500, `Cannot read ${what}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new HttpError(500, `Cannot read ${what}`, { cause: error })
   }
   const parsed = schema.safeParse(raw)
   if (!parsed.success) throw new HttpError(500, `${what} is malformed`)
@@ -237,5 +237,8 @@ export async function mediaPath(root: string, id: string, file: string): Promise
   const dir = runDir(root, id)
   const path = join(dir, file)
   if (!MEDIA_FILE.test(file) || !existsSync(path)) throw new HttpError(404, `Media ${file} not found`)
+  // A symlink in the run folder must not serve a file from elsewhere on the disk.
+  const [real, realRoot] = await Promise.all([realpath(path), realpath(root)])
+  if (!real.startsWith(realRoot + sep)) throw new HttpError(404, `Media ${file} not found`)
   return path
 }

@@ -96,7 +96,8 @@ function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
     const clientStatus = statusOf(error)
     if (clientStatus !== null) return fail(res, clientStatus, 'Invalid request body')
     logError(error)
-    fail(res, 500, error instanceof Error ? error.message : 'Internal server error')
+    // The detail (stderr, paths) goes to the log only; the browser gets a fixed message.
+    fail(res, 500, 'Internal server error: see the server log')
   }
 }
 

@@ -276,7 +276,7 @@ describe('HTTP API', () => {
       .send({ layout: { kind: 'crop' }, start: 1, end: 9 })
       .expect(500)
 
-    expect(res.body.error).toBe('ffmpeg failed with exit code 1')
+    expect(res.body.error).toBe('Internal server error: see the server log')
     expect(logError).toHaveBeenCalledTimes(1)
   })
 
@@ -284,8 +284,10 @@ describe('HTTP API', () => {
     const logError = vi.fn()
     await writeFile(join(root, 'run1', 'review.json'), 'not json')
 
-    await request(createApp({ outputRoot: root, jobs, render, logError })).get('/api/runs/run1').expect(500)
+    const res = await request(createApp({ outputRoot: root, jobs, render, logError })).get('/api/runs/run1').expect(500)
 
+    expect(res.body.error).toBe('Cannot read review of run run1')
+    expect(String(res.body.error)).not.toContain(root)
     expect(logError).toHaveBeenCalledTimes(1)
   })
 

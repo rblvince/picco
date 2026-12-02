@@ -56,9 +56,11 @@ describe('clip proxies', () => {
   })
 
   it('answers 409 while the same proxy is being encoded', async () => {
+    // Created up front so finish() works even if ffmpeg has not been reached yet.
     let finish = (): void => {}
+    const released = new Promise<void>((resolve) => (finish = resolve))
     const slow = async (cmd: string, args: readonly string[]): Promise<CommandResult> => {
-      await new Promise<void>((resolve) => (finish = resolve))
+      await released
       return writeOutputs(cmd, args)
     }
     const service = createProxies({ run: slow, ffmpeg: 'ffmpeg' })

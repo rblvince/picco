@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { binaries, subtitleTools } from '../config.ts'
 import { probeVideo } from '../infra/probe.ts'
-import { runCommand } from '../infra/process.ts'
+import { createCommandRunner, runCommand } from '../infra/process.ts'
 import { anthropicParse, claudeCaptionGenerator } from '../infra/claude-captions.ts'
 import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator } from '../infra/gemini-captions.ts'
 import { createApp } from './app.ts'
@@ -29,8 +29,13 @@ function port(raw: string | undefined): number {
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 
+const describeError = (error: unknown): string => {
+  if (!(error instanceof Error)) return String(error)
+  return error.cause === undefined ? error.message : `${error.message}: ${describeError(error.cause)}`
+}
+
 const logError = (error: unknown): void => {
-  process.stderr.write(`[picco] ${error instanceof Error ? error.message : String(error)}\n`)
+  process.stderr.write(`[picco] ${describeError(error)}\n`)
 }
 
 /** TikTok is optional: without both credentials the panel shows how to configure it. */
@@ -78,7 +83,11 @@ const listenPort = port(process.env.PICCO_PORT)
 const tiktok = tiktokFeature(outputRoot, listenPort)
 const captions = captionFeature(outputRoot)
 
-const media = { run: runCommand, ffmpeg: bins.ffmpeg, probe: (path: string) => probeVideo(runCommand, bins.ffmpeg, path) }
+/** Editor encodes: a stuck ffmpeg is killed after 10 minutes (renders take about one), and at most 3 run at once. */
+const ENCODE_TIMEOUT_MS = 10 * 60 * 1000
+const MAX_ENCODES = 3
+const encode = createCommandRunner({ timeoutMs: ENCODE_TIMEOUT_MS, maxConcurrent: MAX_ENCODES })
+const media = { run: encode, ffmpeg: bins.ffmpeg, probe: (path: string) => probeVideo(encode, bins.ffmpeg, path) }
 const proxies = createProxies(media)
 
 const app = createApp({

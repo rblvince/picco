@@ -98,11 +98,11 @@ export function requeue(entries: readonly LibraryEntry[], key: ClipKey): readonl
   return updateEntry(entries, key, { state: 'queued', error: null, position: nextPosition(entries) })
 }
 
-/** Clips that reached TikTok within the window; failed sends do not count. */
+/** Clips sent (or being sent) to TikTok within the window; failed sends do not count. */
 export function sentWithin(entries: readonly LibraryEntry[], now: Date, windowMs: number): number {
   const since = now.getTime() - windowMs
   return entries.filter(
-    (e) => (e.state === 'inbox' || e.state === 'published') && e.sentAt !== null && Date.parse(e.sentAt) > since,
+    (e) => e.state !== 'queued' && e.state !== 'failed' && e.sentAt !== null && Date.parse(e.sentAt) > since,
   ).length
 }
 

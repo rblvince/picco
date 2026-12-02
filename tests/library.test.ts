@@ -94,15 +94,16 @@ describe('requeue', () => {
 })
 
 describe('sentWithin', () => {
-  it('counts the clips sent in the last 24 hours', () => {
+  it('counts the clips sent or being sent in the last 24 hours', () => {
     const entries = [
       entry(1, { state: 'inbox', sentAt: new Date(NOW.getTime() - 2 * HOUR).toISOString() }),
       entry(2, { state: 'published', sentAt: new Date(NOW.getTime() - 23 * HOUR).toISOString() }),
       entry(3, { state: 'failed', sentAt: new Date(NOW.getTime() - HOUR).toISOString() }),
       entry(4, { state: 'inbox', sentAt: new Date(NOW.getTime() - 25 * HOUR).toISOString() }),
       entry(5),
+      entry(6, { state: 'sending', sentAt: new Date(NOW.getTime() - 60_000).toISOString() }),
     ]
-    expect(sentWithin(entries, NOW, 24 * HOUR)).toBe(2)
+    expect(sentWithin(entries, NOW, 24 * HOUR)).toBe(3)
   })
 })
 

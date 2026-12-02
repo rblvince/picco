@@ -12,7 +12,6 @@ export type Step = 'review' | 'trim' | 'publish'
 
 export const STEPS: readonly Step[] = ['review', 'trim', 'publish']
 
-export const TRIM_STEP_SECONDS = 0.5
 
 export function clipFlags(clip: RunClip, job: PublishJob | null | undefined): ClipFlags {
   return {
@@ -66,40 +65,10 @@ export function runProgress(clips: readonly RunClip[], jobs: Readonly<Record<num
   }
 }
 
-export interface TrimRange {
-  readonly start: number
-  readonly end: number
-}
+export type Shortcut = { readonly kind: 'next' | 'prev' | 'approve' | 'reject' }
 
-export interface TrimLimits {
-  readonly min: number
-  readonly max: number
-  readonly minLength: number
-}
-
-export type Handle = 'start' | 'end'
-
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value))
-
-/** Moves one trim handle, staying inside the source and never shorter than the minimum length. */
-export function nudgeRange(range: TrimRange, handle: Handle, delta: number, limits: TrimLimits): TrimRange {
-  if (handle === 'start') return { ...range, start: clamp(range.start + delta, limits.min, range.end - limits.minLength) }
-  return { ...range, end: clamp(range.end + delta, range.start + limits.minLength, limits.max) }
-}
-
-/** Position of `time` on a track spanning [min, max], as a 0–100 percentage. */
-export function rangePercent(time: number, min: number, max: number): number {
-  if (max <= min) return 0
-  return clamp(((time - min) / (max - min)) * 100, 0, 100)
-}
-
-export type Shortcut =
-  | { readonly kind: 'next' | 'prev' | 'approve' | 'reject' }
-  | { readonly kind: 'nudge'; readonly handle: Handle; readonly delta: number }
-
-/** Review keys: J/K move between clips, A approves, X discards, arrows trim (Shift moves the end). */
-export function shortcut(key: string, shift: boolean): Shortcut | null {
-  const handle: Handle = shift ? 'end' : 'start'
+/** Review keys: J/K move between clips, A approves, X discards. Trimming has its own keys in the editor. */
+export function shortcut(key: string): Shortcut | null {
   switch (key.toLowerCase()) {
     case 'j':
       return { kind: 'next' }
@@ -109,10 +78,6 @@ export function shortcut(key: string, shift: boolean): Shortcut | null {
       return { kind: 'approve' }
     case 'x':
       return { kind: 'reject' }
-    case 'arrowleft':
-      return { kind: 'nudge', handle, delta: -TRIM_STEP_SECONDS }
-    case 'arrowright':
-      return { kind: 'nudge', handle, delta: TRIM_STEP_SECONDS }
     default:
       return null
   }

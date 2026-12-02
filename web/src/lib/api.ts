@@ -30,7 +30,6 @@ export type LayoutInput =
   | { readonly kind: 'facecam' | 'pip' | 'reaction'; readonly cam: Region }
 
 /** A 9:16 layout: everything but horizontal. */
-export type VerticalLayoutInput = Exclude<LayoutInput, { readonly kind: 'none' }>
 
 interface Envelope<T> {
   readonly success: boolean
@@ -56,19 +55,6 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 }
 
 const run = (id: string): string => `/runs/${encodeURIComponent(id)}`
-
-/** JPEG still of a clip in a 9:16 layout, `at` seconds into its horizontal source. */
-async function preview(id: string, rank: number, body: { layout: VerticalLayoutInput; at: number }, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(`/api${run(id)}/clips/${rank}/preview`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    ...(signal && { signal }),
-  })
-  if (response.ok) return response.blob()
-  const envelope = (await response.json().catch(() => null)) as Envelope<null> | null
-  throw new Error(envelope?.error ?? `Anteprima non disponibile (${response.status})`)
-}
 
 /** Playback proxy of a clip's horizontal source (spec §6.1), served with Range support. */
 export const proxyUrl = (id: string, rank: number): string => `/api${run(id)}/clips/${rank}/proxy`
@@ -96,7 +82,6 @@ export const api = {
   /** Renders the edited project as it is now; saving stays with the autosave. */
   renderProject: (id: string, rank: number, project: ClipProject) =>
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', { project }),
-  preview,
   /** The saved editor project, or the legacy edit converted on the fly. */
   getProject: (id: string, rank: number) => request<ClipProject>(`${run(id)}/clips/${rank}/project`),
   /** `project.revision` must be the one last returned: a stale one answers 409. */

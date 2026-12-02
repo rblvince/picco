@@ -1,14 +1,9 @@
-import { durationAdvice } from '../../../src/core/clips.ts'
 import type { RunClip } from '../lib/api.ts'
 import { formatClock, formatPrecise } from '../lib/format.ts'
-import { LAYOUT_LABELS, MIN_CLIP_SECONDS, layoutInput, usesCam, type LayoutKind } from '../lib/labels.ts'
-import { previewAt } from '../lib/preview.ts'
-import type { Region } from '../lib/region.ts'
+import { LAYOUT_LABELS } from '../lib/labels.ts'
 import { stepAvailable, STEPS, type ClipFlags, type Step } from '../lib/workflow.ts'
-import { FormatPreview } from './FormatPreview.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { LayoutPicker } from './LayoutPicker.tsx'
-import { Button, ErrorNote, Kbd } from './ui.tsx'
+import { Button, Kbd } from './ui.tsx'
 
 const STEP_META: Record<Step, { readonly label: string; readonly icon: IconName }> = {
   review: { label: 'Rivedi', icon: 'eye' },
@@ -109,81 +104,6 @@ export function ReviewStep({ clip, busy, rendering, onStatus, onNext }: ReviewSt
       ) : (
         <p className="text-sm text-ink-2">Approvi la clip per passare al ritaglio e alla pubblicazione.</p>
       )}
-    </div>
-  )
-}
-
-interface TrimStepProps {
-  readonly runId: string
-  readonly clip: RunClip
-  readonly cam: Region
-  readonly kind: LayoutKind
-  readonly subtitles: boolean
-  readonly length: number
-  readonly dirty: boolean
-  readonly busy: boolean
-  readonly tooShort: boolean
-  readonly error: string | null
-  readonly onKind: (kind: LayoutKind) => void
-  readonly onSubtitles: (on: boolean) => void
-  readonly onSave: () => void
-  readonly onReset: () => void
-}
-
-export function TrimStep({ runId, clip, cam, kind, subtitles, length, dirty, busy, tooShort, error, onKind, onSubtitles, onSave, onReset }: TrimStepProps) {
-  const vertical = kind !== 'none'
-  const layout = layoutInput(kind, cam)
-  const preview = layout.kind !== 'none' && clip.sourceFile ? layout : null
-  const advice = durationAdvice(length)
-  return (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-ink">Formato</h3>
-        <LayoutPicker name={`layout-${clip.rank}`} value={kind} onChange={onKind} disabled={busy} />
-        {usesCam(kind) && <p className="text-xs text-ink-2">Trascini il riquadro sulla webcam; l&apos;angolo in basso a destra lo ridimensiona.</p>}
-        {preview && <FormatPreview runId={runId} rank={clip.rank} layout={preview} at={previewAt(clip)} />}
-      </div>
-
-      <label className={`flex items-start gap-3 rounded-[4px] bg-hall-3 p-3 text-sm ${vertical ? 'cursor-pointer text-ink' : 'text-ink-3'}`}>
-        <input
-          type="checkbox"
-          checked={vertical && subtitles}
-          disabled={!vertical || busy}
-          onChange={(event) => onSubtitles(event.target.checked)}
-          className="mt-0.5 size-4 accent-(--color-sign)"
-        />
-        <span>
-          <span className="flex items-center gap-1.5 font-semibold">
-            <Icon name="captions" />
-            Sottotitoli automatici
-          </span>
-          <span className="mt-0.5 block text-xs text-ink-2">
-            {vertical ? 'Trascrizione con whisper: il primo render della clip richiede più tempo.' : 'Disponibili solo nel formato 9:16.'}
-          </span>
-        </span>
-      </label>
-
-      <div className="space-y-1">
-        <p className="font-mono text-sm text-ink tabular-nums">
-          Durata {formatPrecise(length)} <span className="text-ink-3">· picco a {formatClock(clip.peakAt)}</span>
-        </p>
-        <p aria-live="polite" className="min-h-5 text-xs text-sign">
-          {tooShort ? `La clip deve durare almeno ${MIN_CLIP_SECONDS} secondi.` : advice}
-        </p>
-      </div>
-
-      {error && <ErrorNote>{error}</ErrorNote>}
-
-      <div className="space-y-2">
-        <Button tone="sign" size="lg" className="w-full justify-between" onClick={onSave} disabled={busy || tooShort}>
-          {busy ? 'Rendering…' : 'Salva e renderizza'}
-          <Icon name="save" className="size-5" />
-        </Button>
-        <Button tone="quiet" size="sm" className="w-full" onClick={onReset} disabled={busy || !dirty}>
-          <Icon name="reset" />
-          Annulla le modifiche
-        </Button>
-      </div>
     </div>
   )
 }

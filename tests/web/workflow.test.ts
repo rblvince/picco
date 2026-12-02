@@ -7,8 +7,6 @@ import {
   currentStep,
   latestJobs,
   neighbour,
-  nudgeRange,
-  rangePercent,
   runProgress,
   shortcut,
   stepAvailable,
@@ -146,44 +144,17 @@ describe('runProgress', () => {
   })
 })
 
-describe('nudgeRange', () => {
-  const limits = { min: 90, max: 140, minLength: 5 }
-
-  it('moves one handle by the step', () => {
-    expect(nudgeRange({ start: 100, end: 130 }, 'start', -0.5, limits)).toEqual({ start: 99.5, end: 130 })
-    expect(nudgeRange({ start: 100, end: 130 }, 'end', 0.5, limits)).toEqual({ start: 100, end: 130.5 })
-  })
-
-  it('clamps to the source and keeps the minimum length', () => {
-    expect(nudgeRange({ start: 90, end: 130 }, 'start', -0.5, limits)).toEqual({ start: 90, end: 130 })
-    expect(nudgeRange({ start: 100, end: 140 }, 'end', 0.5, limits)).toEqual({ start: 100, end: 140 })
-    expect(nudgeRange({ start: 124.8, end: 130 }, 'start', 0.5, limits)).toEqual({ start: 125, end: 130 })
-    expect(nudgeRange({ start: 100, end: 105 }, 'end', -0.5, limits)).toEqual({ start: 100, end: 105 })
-  })
-})
-
-describe('rangePercent', () => {
-  it('places a time on the source track', () => {
-    expect(rangePercent(115, 90, 140)).toBe(50)
-    expect(rangePercent(80, 90, 140)).toBe(0)
-    expect(rangePercent(115, 90, 90)).toBe(0)
-  })
-})
-
 describe('shortcut', () => {
   it('maps review keys', () => {
-    expect(shortcut('j', false)).toEqual({ kind: 'next' })
-    expect(shortcut('K', false)).toEqual({ kind: 'prev' })
-    expect(shortcut('a', false)).toEqual({ kind: 'approve' })
-    expect(shortcut('x', false)).toEqual({ kind: 'reject' })
+    expect(shortcut('j')).toEqual({ kind: 'next' })
+    expect(shortcut('K')).toEqual({ kind: 'prev' })
+    expect(shortcut('a')).toEqual({ kind: 'approve' })
+    expect(shortcut('x')).toEqual({ kind: 'reject' })
   })
 
-  it('maps arrows to trim nudges, Shift for the end handle', () => {
-    expect(shortcut('ArrowLeft', false)).toEqual({ kind: 'nudge', handle: 'start', delta: -0.5 })
-    expect(shortcut('ArrowRight', true)).toEqual({ kind: 'nudge', handle: 'end', delta: 0.5 })
-  })
-
-  it('ignores everything else', () => {
-    expect(shortcut('q', false)).toBeNull()
+  it('ignores everything else, arrows included: trimming lives in the editor now', () => {
+    expect(shortcut('q')).toBeNull()
+    expect(shortcut('ArrowLeft')).toBeNull()
+    expect(shortcut('ArrowRight')).toBeNull()
   })
 })

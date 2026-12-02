@@ -79,15 +79,14 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (ignoredKey(event)) return
-      const action = shortcut(event.key, event.shiftKey)
+      const action = shortcut(event.key)
       if (!action) return
       const k = keys.current
       if ((action.kind === 'next' || action.kind === 'prev') && event.repeat) return
       if (action.kind === 'next') k.onNext?.()
       else if (action.kind === 'prev') k.onPrev?.()
       else if (action.kind === 'approve') void k.setStatus('approved', false)
-      else if (action.kind === 'reject') void k.setStatus('rejected', false)
-      else return
+      else void k.setStatus('rejected', false)
       event.preventDefault()
     }
     window.addEventListener('keydown', onKey)

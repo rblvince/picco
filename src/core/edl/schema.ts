@@ -7,7 +7,7 @@ import { keptSpans, spansDuration } from '../cuts.ts'
 import type { ClipProject } from './types.ts'
 import { EASES, SHAPE_COLORS, TEXT_STYLES, TRANSFORM_PROPS } from './types.ts'
 
-export const MAX_LAYERS = 12
+export const MAX_LAYERS = 24
 export const MAX_CUTS = 20
 export const MAX_BLADES = 50
 export const MAX_KEYFRAMES = 32

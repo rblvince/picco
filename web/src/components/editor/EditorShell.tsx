@@ -14,6 +14,7 @@ import { useProxy } from '../../lib/editor/useProxy.ts'
 import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
 import { Inspector } from './Inspector.tsx'
+import { PresetBar } from './PresetBar.tsx'
 import { ProgramViewer } from './ProgramViewer.tsx'
 import { SourceViewer } from './SourceViewer.tsx'
 import { Timeline } from './Timeline.tsx'
@@ -167,6 +168,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
               </Button>
             </div>
           )}
+          <PresetBar project={project} history={history} layout={clip.layout} chat={chat} disabled={locked} />
           <Inspector project={project} transport={transport} history={history} selected={layerId} onSelect={setLayerId} disabled={locked} />
           <div className="flex gap-2">
             <Button tone="quiet" size="sm" disabled={!history.canUndo || locked} onClick={history.undo} aria-label="Annulla">

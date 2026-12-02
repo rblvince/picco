@@ -54,7 +54,8 @@ function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, kept: 
   return {
     hook: hookText(clip.caption),
     peakSeconds: toOutputTime(clip.peakAt, kept),
-    heat: heatInSpans(run.buckets, run.bucketSeconds, kept),
+    // Cinema draws the chat heat as its own strip of layers, so the signature meter would repeat it.
+    heat: project.preset === 'cinema' ? [] : heatInSpans(run.buckets, run.bucketSeconds, kept),
     hookSlot: project.finish.hookSlot,
   }
 }

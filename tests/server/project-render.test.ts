@@ -97,6 +97,17 @@ describe('project renders', () => {
       expect(updated.subtitles).toBe(true)
     })
 
+    it('leaves the chat meter out of the signature when the cinema preset draws its own heat strip', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, signature: true }
+
+      await renderProject(root, 'run1', 1, { ...project, finish }, deps)
+      expect(ass).toMatch(/,Meter,/)
+      await renderProject(root, 'run1', 1, { ...project, finish, preset: 'cinema' }, deps)
+      expect(ass).not.toMatch(/,Meter,/)
+      expect(ass).toMatch(/,Tag,.*PICCO$/m)
+    })
+
     it('answers 503 for karaoke without whisper and 400 for a project that does not fit the clip', async () => {
       const project = projectOf()
       await expect(renderProject(root, 'run1', 1, { ...project, finish: { ...project.finish, subtitles: true } }, deps)).rejects.toMatchObject({ status: 503 })

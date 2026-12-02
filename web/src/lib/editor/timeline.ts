@@ -102,6 +102,24 @@ export function frameStep(project: ClipProject, vod: number, direction: 1 | -1, 
   return Math.min(project.source.end, Math.max(project.source.start, vod + direction * delta))
 }
 
+/** What the focused element is, as far as the editing keys care. */
+export interface KeyTarget {
+  readonly tag: string
+  readonly editable: boolean
+  /** Marked `data-arrows`: a slider or a rectangle that moves with the arrows. */
+  readonly arrows: boolean
+}
+
+const TYPING_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
+const PRESSING_CODES = new Set(['Space', 'Enter'])
+
+/** True when the focused element keeps the key for itself instead of the editor. */
+export function targetOwnsKey(target: KeyTarget, code: string): boolean {
+  if (target.editable || TYPING_TAGS.has(target.tag)) return true
+  if (target.arrows && code.startsWith('Arrow')) return true
+  return target.tag === 'BUTTON' && PRESSING_CODES.has(code)
+}
+
 export interface KeyInput {
   readonly key: string
   readonly code: string

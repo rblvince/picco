@@ -11,6 +11,7 @@ import {
   snapTargets,
   timeAt,
   type KeyInput,
+  targetOwnsKey,
 } from '../../web/src/lib/editor/timeline.ts'
 import { makeProject, still, videoLayer } from '../edl/fixtures.ts'
 
@@ -159,5 +160,25 @@ describe('rulerTicks', () => {
     expect(rulerTicks({ start: 101, end: 130 })).toEqual([105, 110, 115, 120, 125, 130])
     expect(rulerTicks({ start: 0, end: 120 })).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
     expect(rulerTicks({ start: 0, end: 600 })[1]).toBe(60)
+  })
+})
+
+describe('targetOwnsKey', () => {
+  const target = { tag: 'DIV', editable: false, arrows: false }
+
+  it('leaves every key to typing targets', () => {
+    expect(targetOwnsKey({ ...target, tag: 'INPUT' }, 'KeyB')).toBe(true)
+    expect(targetOwnsKey({ ...target, editable: true }, 'Space')).toBe(true)
+  })
+
+  it('leaves Space and Enter to buttons, but not the editing letters', () => {
+    expect(targetOwnsKey({ ...target, tag: 'BUTTON' }, 'Space')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'BUTTON' }, 'KeyI')).toBe(false)
+  })
+
+  it('leaves the arrows to controls that move with them', () => {
+    expect(targetOwnsKey({ ...target, arrows: true }, 'ArrowLeft')).toBe(true)
+    expect(targetOwnsKey({ ...target, arrows: true }, 'KeyB')).toBe(false)
+    expect(targetOwnsKey(target, 'ArrowLeft')).toBe(false)
   })
 })

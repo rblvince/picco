@@ -1,19 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { blade, rippleDelete, setRange } from '../../../../src/core/edl/ops.ts'
 import type { Span } from '../../../../src/core/edl/types.ts'
-import { editorAction, frameStep, segmentAt, type EditorAction } from './timeline.ts'
+import { editorAction, frameStep, segmentAt, targetOwnsKey, type EditorAction } from './timeline.ts'
 import type { Transport } from './transport.ts'
 import type { ProjectHistory } from './useProjectHistory.ts'
-
-/** Typing targets keep every key; buttons keep Space and Enter, which press them. */
-const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
-const PRESSING = new Set(['Space', 'Enter'])
 
 function ownsKey(event: KeyboardEvent): boolean {
   const target = event.target
   if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable || TYPING.has(target.tagName)) return true
-  return target.tagName === 'BUTTON' && PRESSING.has(event.code)
+  return targetOwnsKey({ tag: target.tagName, editable: target.isContentEditable, arrows: target.closest('[data-arrows]') !== null }, event.code)
 }
 
 export interface EditorKeyTargets {

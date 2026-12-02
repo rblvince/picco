@@ -14,6 +14,7 @@ import { useProxy } from '../../lib/editor/useProxy.ts'
 import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
 import { ProgramViewer } from './ProgramViewer.tsx'
+import { SourceViewer } from './SourceViewer.tsx'
 import { Timeline } from './Timeline.tsx'
 
 type Props = {
@@ -91,6 +92,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState<Span | null>(null)
+  const [layerId, setLayerId] = useState<string | null>(null)
   const latest = useRef(history.project)
   useLayoutEffect(() => {
     latest.current = history.project
@@ -125,7 +127,18 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
       <section aria-label="Montaggio" className="min-w-0 space-y-3">
         {header}
         {proxy.kind === 'ready' ? (
-          <ProgramViewer project={project} src={proxy.url} transport={transport} />
+          <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+            <SourceViewer
+              project={project}
+              src={proxy.url}
+              transport={transport}
+              history={history}
+              selected={layerId}
+              onSelect={setLayerId}
+              disabled={locked}
+            />
+            <ProgramViewer project={project} src={proxy.url} transport={transport} />
+          </div>
         ) : (
           <div className="grid aspect-video place-items-center rounded-[6px] bg-hall-2 p-6 text-center text-sm text-ink-3">
             {proxy.kind === 'preparing' ? 'Preparo l’anteprima della sorgente (qualche secondo la prima volta)…' : <ErrorNote>{proxy.message}</ErrorNote>}

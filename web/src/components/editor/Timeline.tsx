@@ -164,6 +164,7 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
             key={edge}
             type="button"
             role="slider"
+            data-arrows
             aria-label={EDGE_LABELS[edge]}
             aria-valuemin={source.start}
             aria-valuemax={source.end}

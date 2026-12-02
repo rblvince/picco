@@ -12,6 +12,16 @@ const SEEK_EPSILON = 0.02
 export const vodOf = (project: ClipProject, mediaTime: number): number => project.source.start + mediaTime
 export const mediaOf = (project: ClipProject, vod: number): number => vod - project.source.start
 
+/** A stopped source still follows the playhead to the frame (seconds of drift). */
+const STILL_DRIFT = 0.02
+/** While playing, a looser leash: at most ~4 seeks a second instead of one per painted frame. */
+const PLAYING_DRIFT = 0.25
+
+/** True when a paused source video at `current` (media seconds) should seek to `target`. */
+export function followsPlayhead(current: number, target: number, rate: number): boolean {
+  return Math.abs(current - target) > (rate === 0 ? STILL_DRIFT : PLAYING_DRIFT)
+}
+
 export type PlaybackStep = { readonly kind: 'play' } | { readonly kind: 'seek'; readonly vod: number } | { readonly kind: 'end' }
 
 /**

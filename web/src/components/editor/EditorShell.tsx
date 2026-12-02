@@ -9,7 +9,7 @@ import type { SaveStatus } from '../../lib/editor/autosave.ts'
 import type { ChatActivity } from '../../lib/editor/timeline.ts'
 import { createTransport, type Transport } from '../../lib/editor/transport.ts'
 import { useEditorKeys } from '../../lib/editor/useEditorKeys.ts'
-import { useProjectHistory } from '../../lib/editor/useProjectHistory.ts'
+import { lastSaveOf, useProjectHistory } from '../../lib/editor/useProjectHistory.ts'
 import { useProxy } from '../../lib/editor/useProxy.ts'
 import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
@@ -32,7 +32,7 @@ type Props = {
   readonly onNext: (() => void) | null
 }
 
-type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly project: ClipProject } | { readonly kind: 'error'; readonly message: string }
+type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly rank: number; readonly project: ClipProject } | { readonly kind: 'error'; readonly message: string }
 
 const STATUS_LABELS: Readonly<Record<SaveStatus, string>> = {
   saved: 'Salvato',
@@ -53,10 +53,14 @@ export function EditorShell(props: Props) {
   useEffect(() => {
     let live = true
     setLoad({ kind: 'loading' })
-    api.getProject(runId, clip.rank).then(
-      (project) => live && setLoad({ kind: 'ready', project }),
-      (reason: unknown) => live && setLoad({ kind: 'error', message: errorMessage(reason) }),
-    )
+    const rank = clip.rank
+    // A clip just left may still be saving: read it back only after that save, or its revision is stale.
+    lastSaveOf(runId, rank)
+      .then(() => api.getProject(runId, rank))
+      .then(
+        (project) => live && setLoad({ kind: 'ready', rank, project }),
+        (reason: unknown) => live && setLoad({ kind: 'error', message: errorMessage(reason) }),
+      )
     return () => {
       live = false
     }
@@ -64,13 +68,14 @@ export function EditorShell(props: Props) {
 
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
 
-  if (load.kind === 'ready') return <Editor key={`${attempt}`} {...props} opened={load.project} onReload={reload} />
+  if (load.kind === 'ready' && load.rank === clip.rank)
+    return <Editor key={`${clip.rank}-${attempt}`} {...props} opened={load.project} onReload={reload} />
   return (
     <div className={GRID}>
       <section aria-label="Montaggio" className="min-w-0 space-y-3">
         {props.header}
         <div className="grid aspect-video place-items-center rounded-[6px] bg-hall-2 text-sm text-ink-3">
-          {load.kind === 'loading' ? 'Apro il progetto…' : <ErrorNote>{load.message}</ErrorNote>}
+          {load.kind === 'error' ? <ErrorNote>{load.message}</ErrorNote> : 'Apro il progetto…'}
         </div>
       </section>
       <section aria-label="Passi della clip" className="space-y-5">

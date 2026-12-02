@@ -105,19 +105,28 @@ export function frameStep(project: ClipProject, vod: number, direction: 1 | -1, 
 /** What the focused element is, as far as the editing keys care. */
 export interface KeyTarget {
   readonly tag: string
+  /** The `type` of an input element; empty for anything else. */
+  readonly type: string
   readonly editable: boolean
   /** Marked `data-arrows`: a slider or a rectangle that moves with the arrows. */
   readonly arrows: boolean
 }
 
-const TYPING_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
+/** Inputs that take no typing: they use only Space/Enter or the arrows, so J/K/L/I/O/B keep working on them. */
+const PRESSED_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'])
+const ARROW_INPUTS = new Set(['range'])
 const PRESSING_CODES = new Set(['Space', 'Enter'])
+
+const typesText = (target: KeyTarget): boolean =>
+  target.editable || target.tag === 'TEXTAREA' || (target.tag === 'INPUT' && !PRESSED_INPUTS.has(target.type) && !ARROW_INPUTS.has(target.type))
 
 /** True when the focused element keeps the key for itself instead of the editor. */
 export function targetOwnsKey(target: KeyTarget, code: string): boolean {
-  if (target.editable || TYPING_TAGS.has(target.tag)) return true
-  if (target.arrows && code.startsWith('Arrow')) return true
-  return target.tag === 'BUTTON' && PRESSING_CODES.has(code)
+  if (typesText(target)) return true
+  const arrow = code.startsWith('Arrow')
+  if (arrow && (target.arrows || target.tag === 'SELECT' || ARROW_INPUTS.has(target.type))) return true
+  const pressing = target.tag === 'BUTTON' || target.tag === 'SELECT' || (target.tag === 'INPUT' && PRESSED_INPUTS.has(target.type))
+  return pressing && PRESSING_CODES.has(code)
 }
 
 export interface KeyInput {

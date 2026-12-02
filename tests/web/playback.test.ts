@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockAt, formatClock, mediaOf, playbackStep, reverseLanding, vodAtOutput, vodOf, volumeOf } from '../../web/src/lib/editor/playback.ts'
+import { clockAt, followsPlayhead, formatClock, mediaOf, playbackStep, reverseLanding, vodAtOutput, vodOf, volumeOf } from '../../web/src/lib/editor/playback.ts'
 import { makeProject } from '../edl/fixtures.ts'
 
 /** Range 110–140 with 115–120 cut: 25 s of output. */
@@ -56,5 +56,19 @@ describe('playback', () => {
     expect(reverseLanding(project, 117)).toBe(115)
     expect(reverseLanding(project, 145)).toBe(140)
     expect(reverseLanding(project, 109)).toBeNull()
+  })
+})
+
+describe('followsPlayhead', () => {
+  it('follows a stopped playhead to the frame', () => {
+    expect(followsPlayhead(10, 10.03, 0)).toBe(true)
+    expect(followsPlayhead(10, 10.01, 0)).toBe(false)
+  })
+
+  it('re-seeks a playing source only a few times a second, never on every frame', () => {
+    const frame = 1 / 30
+    expect(followsPlayhead(10, 10 + frame, 1)).toBe(false)
+    expect(followsPlayhead(10, 10 + 5 * frame, 1)).toBe(false)
+    expect(followsPlayhead(10, 10.3, -2)).toBe(true)
   })
 })

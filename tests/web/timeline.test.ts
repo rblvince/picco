@@ -164,11 +164,28 @@ describe('rulerTicks', () => {
 })
 
 describe('targetOwnsKey', () => {
-  const target = { tag: 'DIV', editable: false, arrows: false }
+  const target = { tag: 'DIV', type: '', editable: false, arrows: false }
 
   it('leaves every key to typing targets', () => {
-    expect(targetOwnsKey({ ...target, tag: 'INPUT' }, 'KeyB')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'INPUT', type: 'text' }, 'KeyB')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'INPUT', type: 'number' }, 'ArrowUp')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'TEXTAREA' }, 'Space')).toBe(true)
     expect(targetOwnsKey({ ...target, editable: true }, 'Space')).toBe(true)
+  })
+
+  it('keeps the editing keys alive on checkboxes, sliders and selects, which only use their own keys', () => {
+    const checkbox = { ...target, tag: 'INPUT', type: 'checkbox' }
+    expect(targetOwnsKey(checkbox, 'Space')).toBe(true)
+    expect(targetOwnsKey(checkbox, 'KeyJ')).toBe(false)
+    expect(targetOwnsKey(checkbox, 'ArrowLeft')).toBe(false)
+    const slider = { ...target, tag: 'INPUT', type: 'range' }
+    expect(targetOwnsKey(slider, 'ArrowLeft')).toBe(true)
+    expect(targetOwnsKey(slider, 'Space')).toBe(false)
+    expect(targetOwnsKey(slider, 'KeyB')).toBe(false)
+    const select = { ...target, tag: 'SELECT' }
+    expect(targetOwnsKey(select, 'ArrowDown')).toBe(true)
+    expect(targetOwnsKey(select, 'Enter')).toBe(true)
+    expect(targetOwnsKey(select, 'KeyI')).toBe(false)
   })
 
   it('leaves Space and Enter to buttons, but not the editing letters', () => {

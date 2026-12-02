@@ -8,7 +8,8 @@ import type { ProjectHistory } from './useProjectHistory.ts'
 function ownsKey(event: KeyboardEvent): boolean {
   const target = event.target
   if (!(target instanceof HTMLElement)) return false
-  return targetOwnsKey({ tag: target.tagName, editable: target.isContentEditable, arrows: target.closest('[data-arrows]') !== null }, event.code)
+  const type = target instanceof HTMLInputElement ? target.type : ''
+  return targetOwnsKey({ tag: target.tagName, type, editable: target.isContentEditable, arrows: target.closest('[data-arrows]') !== null }, event.code)
 }
 
 export interface EditorKeyTargets {

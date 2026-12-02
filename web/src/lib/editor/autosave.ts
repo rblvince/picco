@@ -21,8 +21,16 @@ export interface Autosaver<T> {
   readonly change: (value: T) => void
   /** Saves the pending value now and waits for it (clip switch, page close). */
   readonly flush: () => Promise<void>
+  /**
+   * The editor is leaving this clip: saves what is pending, retrying a failed save a few times, without
+   * reporting any status (the screen now shows another clip). Stops the saver when done.
+   */
+  readonly close: () => Promise<void>
   readonly stop: () => void
 }
+
+/** Retries of a failed save after the editor left the clip, before the change is given up. */
+const CLOSE_RETRIES = 3
 
 interface Pending<T> {
   readonly value: T
@@ -30,6 +38,7 @@ interface Pending<T> {
 
 export function createAutosaver<T>({ save, revision, delayMs, retryMs, isConflict, onStatus }: AutosaveOptions<T>): Autosaver<T> {
   let active = true
+  let muted = false
   let conflicted = false
   let known = revision
   let pending: Pending<T> | null = null
@@ -37,7 +46,7 @@ export function createAutosaver<T>({ save, revision, delayMs, retryMs, isConflic
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const report = (status: SaveStatus): void => {
-    if (active) onStatus(status)
+    if (active && !muted) onStatus(status)
   }
 
   const schedule = (ms: number): void => {
@@ -81,6 +90,16 @@ export function createAutosaver<T>({ save, revision, delayMs, retryMs, isConflic
     return inFlight
   }
 
+  async function flush(): Promise<void> {
+    await inFlight
+    await run()
+  }
+
+  function stop(): void {
+    active = false
+    clearTimeout(timer)
+  }
+
   return {
     change(value) {
       if (!active || conflicted) return
@@ -88,13 +107,17 @@ export function createAutosaver<T>({ save, revision, delayMs, retryMs, isConflic
       report('pending')
       if (!inFlight) schedule(delayMs)
     },
-    async flush() {
-      await inFlight
-      await run()
+    flush,
+    async close() {
+      muted = true
+      for (let retry = 0; active && retry <= CLOSE_RETRIES; retry++) {
+        await flush()
+        if (conflicted || !pending) break
+        clearTimeout(timer)
+        await new Promise((resolve) => setTimeout(resolve, retryMs))
+      }
+      stop()
     },
-    stop() {
-      active = false
-      clearTimeout(timer)
-    },
+    stop,
   }
 }

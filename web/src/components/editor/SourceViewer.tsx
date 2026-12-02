@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { ClipProject, Region } from '../../../../src/core/edl/types.ts'
 import { croppable, dragCrop, lockRatio, setCrop, type CropLayer, type CropMode } from '../../lib/editor/crop.ts'
-import { mediaOf } from '../../lib/editor/playback.ts'
+import { followsPlayhead, mediaOf } from '../../lib/editor/playback.ts'
 import type { Transport } from '../../lib/editor/transport.ts'
 import type { ProjectHistory } from '../../lib/editor/useProjectHistory.ts'
 
@@ -25,8 +25,6 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -KEY_STEP],
   ArrowDown: [0, KEY_STEP],
 }
-/** The source frame follows a stopped playhead once it drifts this far (seconds). */
-const SYNC_DRIFT = 0.02
 
 const pct = (value: number): string => `${value * 100}%`
 const whole = (value: number): number => Math.round(value * 100)
@@ -50,7 +48,7 @@ export function SourceViewer({ project, src, transport, history, selected, onSel
       const element = video.current
       if (!element || element.readyState === 0) return
       const target = mediaOf(latest.current, transport.vod())
-      if (Math.abs(element.currentTime - target) > SYNC_DRIFT) element.currentTime = target
+      if (followsPlayhead(element.currentTime, target, transport.rate())) element.currentTime = target
     }
     follow()
     const element = video.current

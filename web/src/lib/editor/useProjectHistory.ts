@@ -7,6 +7,15 @@ import { historyReducer, initialHistory } from './history.ts'
 const AUTOSAVE_DELAY_MS = 1000
 const AUTOSAVE_RETRY_MS = 5000
 
+/** Saves still running for clips the editor has left, so reopening one waits for its last revision. */
+let closing: ReadonlyMap<string, Promise<void>> = new Map()
+const clipKey = (runId: string, rank: number): string => `${runId}/${rank}`
+
+/** Resolves once the editor's last save of this clip, if any, has settled. */
+export function lastSaveOf(runId: string, rank: number): Promise<void> {
+  return closing.get(clipKey(runId, rank)) ?? Promise.resolve()
+}
+
 export interface ProjectHistory {
   readonly project: ClipProject
   readonly status: SaveStatus
@@ -48,7 +57,12 @@ export function useProjectHistory(runId: string, rank: number, opened: ClipProje
     saver.current = current
     return () => {
       saver.current = null
-      void current.flush().finally(current.stop)
+      const key = clipKey(runId, rank)
+      const done: Promise<void> = current.close().finally(() => {
+        if (closing.get(key) !== done) return
+        closing = new Map([...closing].filter(([other]) => other !== key))
+      })
+      closing = new Map([...closing, [key, done]])
     }
   }, [runId, rank, opened])
 

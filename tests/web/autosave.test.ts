@@ -147,4 +147,37 @@ describe('createAutosaver', () => {
     expect(save).toHaveBeenCalledTimes(1)
     expect(statuses).toHaveLength(seen)
   })
+
+  it('close saves the pending value without reporting to the next clip, and keeps retrying a failed save', async () => {
+    let failures = 2
+    const save = vi.fn(async (_value: string, revision: number) => {
+      if (failures-- > 0) throw new Error('offline')
+      return { revision: revision + 1 }
+    })
+    const { saver, statuses } = setup(save)
+    saver.change('a')
+    const before = statuses.length
+
+    const closed = saver.close()
+    await vi.advanceTimersByTimeAsync(RETRY * 3)
+    await closed
+
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(save).toHaveBeenLastCalledWith('a', 3)
+    expect(statuses.slice(before)).toEqual([])
+  })
+
+  it('close gives up after a few failed retries instead of retrying forever', async () => {
+    const save = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    const { saver } = setup(save)
+    saver.change('a')
+
+    const closed = saver.close()
+    await vi.advanceTimersByTimeAsync(RETRY * 20)
+    await closed
+
+    expect(save.mock.calls.length).toBeLessThanOrEqual(4)
+  })
 })

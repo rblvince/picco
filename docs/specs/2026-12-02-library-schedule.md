@@ -75,8 +75,9 @@ New page `#/libreria`, linked from the header:
 
 ## Risks / to verify
 
-- TikTok limits for inbox uploads from unaudited apps (pending drafts per 24 h): to check against the
-  current docs before choosing the default slots. Default proposed: 2 a day (13:00, 19:00).
+- TikTok allows at most **5 pending shares in any 24 h** per account (Upload reference, checked
+  2026-12-02; error `spam_risk_too_many_pending_share`). The scheduler skips a slot when 5 clips were
+  sent in the last 24 h, and the schedule refuses more than 5 slots a day. Default: 2 a day (13:00, 19:00).
 - The scheduler runs only while the Picco server runs and the Mac is awake. A launchd agent to keep
   the server up is out of scope (possible follow-up).
 - Token expiry: refresh already exists; a refresh failure marks the entry `failed` with a clear

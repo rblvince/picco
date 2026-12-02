@@ -1,12 +1,42 @@
-import type { ClipStatus } from './api.ts'
+import type { ClipStatus, LayoutInput } from './api.ts'
+import type { Region } from './region.ts'
 
-export type LayoutKind = 'blur' | 'crop' | 'facecam' | 'none'
+export type LayoutKind = LayoutInput['kind']
+
+/** Picker order: the plain 9:16 layouts, those with the webcam, then horizontal. */
+export const LAYOUT_KINDS: readonly LayoutKind[] = ['blur', 'blurzoom', 'crop', 'zoom', 'facecam', 'pip', 'reaction', 'none']
 
 export const LAYOUT_LABELS: Record<LayoutKind, string> = {
   blur: 'Sfondo sfocato',
+  blurzoom: 'Sfocato + zoom',
   crop: 'Ritaglio centrale',
+  zoom: 'Zoom lento',
   facecam: 'Facecam + gioco',
+  pip: 'Facecam in angolo',
+  reaction: 'Reazione',
   none: 'Orizzontale 16:9',
+}
+
+export const LAYOUT_HINTS: Record<LayoutKind, string> = {
+  blur: 'Tutto il fotogramma, bande sfocate sopra e sotto.',
+  blurzoom: 'Fotogramma più grande, bande sfocate sottili.',
+  crop: 'Striscia centrale a schermo pieno.',
+  zoom: 'Ritaglio centrale che si avvicina piano: movimento anche nelle scene ferme.',
+  facecam: 'Webcam sopra, gioco sotto.',
+  pip: 'Gioco a schermo pieno, webcam incorniciata in alto.',
+  reaction: 'Webcam grande, striscia di gioco sotto: per le reazioni.',
+  none: 'Clip originale, senza sottotitoli.',
+}
+
+type CamKind = Extract<LayoutInput, { readonly cam: Region }>['kind']
+const CAM_KINDS: ReadonlySet<LayoutKind> = new Set<CamKind>(['facecam', 'pip', 'reaction'])
+
+export const usesCam = (kind: LayoutKind): kind is CamKind => CAM_KINDS.has(kind)
+
+/** The request body for a layout: the webcam region travels only with the layouts that use it. */
+export function layoutInput(kind: LayoutKind, cam: Region): LayoutInput {
+  if (usesCam(kind)) return { kind, cam }
+  return { kind } as LayoutInput
 }
 
 export const STATUS_LABELS: Record<ClipStatus, string> = {

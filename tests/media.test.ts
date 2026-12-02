@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } from '../src/infra/media.ts'
+import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, proxyArgs, ytDlpSectionArgs } from '../src/infra/media.ts'
 
 const clip = { start: 62.5, end: 100, peakAt: 80, score: 4 }
 
@@ -34,6 +34,24 @@ describe('ytDlpSectionArgs', () => {
 
     expect(args.at(-2)).toBe('--')
   })
+
+  it('reads the Twitch session from the given browser, for subscriber-only VODs', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4', { cookiesBrowser: 'chrome' })
+
+    expect(args[args.indexOf('--cookies-from-browser') + 1]).toBe('chrome')
+    expect(args.indexOf('--cookies-from-browser')).toBeLessThan(args.indexOf('--'))
+  })
+
+  it('reads and writes the saved cookie file before the URL', () => {
+    const args = ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4', { cookieJar: '/out/.twitch/cookies.txt' })
+    expect(args[args.indexOf('--cookies') + 1]).toBe('/out/.twitch/cookies.txt')
+    expect(args.indexOf('--cookies')).toBeLessThan(args.indexOf('--'))
+    expect(args).not.toContain('--cookies-from-browser')
+  })
+
+  it('sends no cookies unless a browser is configured', () => {
+    expect(ytDlpSectionArgs('2001234567', clip, '/out/clip-1.mp4')).not.toContain('--cookies-from-browser')
+  })
 })
 
 describe('ffmpegCutArgs', () => {
@@ -58,5 +76,19 @@ describe('chatDownloadArgs', () => {
       '--collision',
       'Overwrite',
     ])
+  })
+})
+
+describe('proxyArgs', () => {
+  it('encodes a 540p baseline proxy with a keyframe every 15 frames, AAC 96k and faststart', () => {
+    const args = proxyArgs('/runs/r/clip-01.source.mp4', '/runs/r/clip-01.proxy.tmp.mp4')
+
+    expect(args.slice(0, 4)).toEqual(['-hide_banner', '-y', '-i', '/runs/r/clip-01.source.mp4'])
+    expect(args[args.indexOf('-vf') + 1]).toBe('scale=-2:540')
+    expect(args[args.indexOf('-profile:v') + 1]).toBe('baseline')
+    expect(args[args.indexOf('-g') + 1]).toBe('15')
+    expect(args[args.indexOf('-b:a') + 1]).toBe('96k')
+    expect(args[args.indexOf('-movflags') + 1]).toBe('+faststart')
+    expect(args.at(-1)).toBe('/runs/r/clip-01.proxy.tmp.mp4')
   })
 })

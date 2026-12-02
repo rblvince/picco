@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -122,6 +122,16 @@ describe('runs repository', () => {
       await makeRun(root, 'run1')
 
       await expect(mediaPath(root, 'run1', file)).rejects.toMatchObject({ status: 404 })
+    })
+
+    it('refuses a clip file that is a symlink leading out of the output folder', async () => {
+      const dir = await makeRun(root, 'run1')
+      const outside = await mkdtemp(join(tmpdir(), 'picco-outside-'))
+      await writeFile(join(outside, 'secret.txt'), 'not a clip')
+      await symlink(join(outside, 'secret.txt'), join(dir, 'clip-07.mp4'))
+
+      await expect(mediaPath(root, 'run1', 'clip-07.mp4')).rejects.toMatchObject({ status: 404 })
+      await rm(outside, { recursive: true, force: true })
     })
   })
 })

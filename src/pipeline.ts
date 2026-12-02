@@ -4,14 +4,20 @@ import { analyzeChat, type Analysis } from './core/analyze.ts'
 import { parseTwitchDownloaderChat } from './core/chat-parse.ts'
 import type { ChatLog, Clip } from './core/types.ts'
 import { chatDownloadArgs, ffmpegCutArgs, formatTimestamp, ytDlpSectionArgs } from './infra/media.ts'
+import { dropCookieJar, hasCookieJar, prepareCookieJar, sealCookieJar } from './infra/cookie-jar.ts'
 import type { CommandRunner } from './infra/process.ts'
 import { parseVodId } from './infra/twitch.ts'
-import { verticalArgs, type Layout } from './infra/vertical.ts'
+import { migrateLegacy, type SourceVideo } from './core/edl/migrate.ts'
+import { projectArgs, type Layout } from './infra/vertical.ts'
 
 export interface Binaries {
   readonly ytDlp: string
   readonly twitchDownloader: string
   readonly ffmpeg: string
+  /** Browser to read the Twitch session from, for subscriber-only VODs. */
+  readonly ytDlpCookiesBrowser?: string
+  /** Where that session is saved, so the browser (and the macOS Keychain) is read only once. */
+  readonly ytDlpCookieJar?: string
 }
 
 export interface PipelineConfig {
@@ -32,6 +38,8 @@ export interface PipelineConfig {
 export interface PipelineDeps {
   readonly run: CommandRunner
   readonly log: (line: string) => void
+  /** Size and frame rate of a cut, read before it is rendered as 9:16. */
+  readonly probe: (path: string) => Promise<SourceVideo>
 }
 
 export interface ClipResult extends Clip {
@@ -77,7 +85,68 @@ async function cutClip(config: PipelineConfig, deps: PipelineDeps, clip: Clip, f
     await deps.run(config.bins.ffmpeg, ffmpegCutArgs(config.videoFile, clip, file))
     return
   }
-  await deps.run(config.bins.ytDlp, ytDlpSectionArgs(parseVodId(config.vodId ?? ''), clip, file))
+  const vodId = parseVodId(config.vodId ?? '')
+  try {
+    await downloadSection(config, deps, vodId, clip, file)
+  } catch (error: unknown) {
+    throw explainDownloadError(error, vodId, config.bins.ytDlpCookiesBrowser)
+  }
+}
+
+const SUBSCRIBER_ONLY = /subscriber-only/i
+const isSubscriberOnly = (error: unknown): boolean => error instanceof Error && SUBSCRIBER_ONLY.test(error.message)
+
+/** Uses the saved Twitch session when there is one; reads the browser only to create or renew it. */
+async function downloadSection(config: PipelineConfig, deps: PipelineDeps, vodId: string, clip: Clip, file: string): Promise<void> {
+  const { ytDlp, ytDlpCookiesBrowser: browser, ytDlpCookieJar: jar } = config.bins
+  if (!browser || !jar) {
+    await deps.run(ytDlp, ytDlpSectionArgs(vodId, clip, file, browser ? { cookiesBrowser: browser } : {}))
+    return
+  }
+  // A crash between yt-dlp's dump and the seal would leave every browser cookie in the jar.
+  await sealCookieJar(jar)
+  if (await hasCookieJar(jar)) {
+    try {
+      await deps.run(ytDlp, ytDlpSectionArgs(vodId, clip, file, { cookieJar: jar }))
+      return
+    } catch (error: unknown) {
+      if (!isSubscriberOnly(error)) throw error
+      deps.log(`Saved Twitch session rejected: reading it again from ${browser}…`)
+    }
+  }
+  await exportBrowserSession(config, deps, { vodId, clip, file, browser, jar })
+}
+
+interface ExportRequest {
+  readonly vodId: string
+  readonly clip: Clip
+  readonly file: string
+  readonly browser: string
+  readonly jar: string
+}
+
+/** One download that reads the browser and saves its Twitch cookies; a session that cannot open the VOD is forgotten. */
+async function exportBrowserSession(config: PipelineConfig, deps: PipelineDeps, request: ExportRequest): Promise<void> {
+  const { vodId, clip, file, browser, jar } = request
+  await prepareCookieJar(jar)
+  try {
+    await deps.run(config.bins.ytDlp, ytDlpSectionArgs(vodId, clip, file, { cookiesBrowser: browser, cookieJar: jar }))
+  } catch (error: unknown) {
+    if (isSubscriberOnly(error)) await dropCookieJar(jar)
+    throw error
+  } finally {
+    // Never keep a jar that could not be filtered; a seal failure must not hide yt-dlp's own error.
+    await sealCookieJar(jar).catch(() => dropCookieJar(jar))
+  }
+}
+
+/** yt-dlp's login error is cryptic in the UI: say what it means and how to fix it. */
+function explainDownloadError(error: unknown, vodId: string, cookiesBrowser: string | undefined): unknown {
+  if (!(error instanceof Error) || !isSubscriberOnly(error)) return error
+  const fix = cookiesBrowser
+    ? `il browser "${cookiesBrowser}" non ha una sessione Twitch abbonata a questo canale: accedi a twitch.tv in quel browser e riprova`
+    : 'imposta PICCO_YTDLP_COOKIES_BROWSER (es. chrome) nel file .env, con una sessione Twitch abbonata al canale, e riavvia Picco'
+  return new Error(`Il VOD ${vodId} è riservato agli abbonati: ${fix}.`, { cause: error })
 }
 
 async function produceClip(
@@ -98,7 +167,9 @@ async function produceClip(
   await cutClip(config, deps, clip, sourceFile)
   if (layout) {
     deps.log(`Rendering clip ${rank}/${total} as 9:16 (${layout.kind})…`)
-    await deps.run(config.bins.ffmpeg, verticalArgs(sourceFile, layout, file))
+    const whole = { start: clip.start, end: clip.end, sourceStart: clip.start, sourceEnd: clip.end, cuts: [], subtitles: false }
+    const project = migrateLegacy(layout, whole, await deps.probe(sourceFile))
+    await deps.run(config.bins.ffmpeg, projectArgs(sourceFile, project, file))
   }
   return { ...clip, rank, file, sourceFile }
 }

@@ -1,11 +1,77 @@
 @import 'tailwindcss';
 
+/*
+ * Picco: airport wayfinding.
+ * A dark terminal hall; yellow is reserved for wayfinding (where to go next), black type on it.
+ * Status colours are signal lights, never decoration.
+ */
 @theme {
-  --color-peak: oklch(0.72 0.19 350);
-  --color-peak-dim: oklch(0.45 0.14 350);
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --color-hall: oklch(0.165 0.012 255);
+  --color-hall-2: oklch(0.205 0.014 255);
+  --color-hall-3: oklch(0.255 0.016 255);
+  --color-line: oklch(0.33 0.018 255);
+  --color-line-strong: oklch(0.45 0.02 255);
+
+  --color-ink: oklch(0.96 0.008 95);
+  --color-ink-2: oklch(0.8 0.022 250);
+  --color-ink-3: oklch(0.68 0.028 250);
+
+  --color-sign: oklch(0.87 0.17 95);
+  --color-sign-hover: oklch(0.91 0.15 95);
+  --color-sign-ink: oklch(0.17 0.02 95);
+  --color-sign-dim: oklch(0.87 0.17 95 / 0.14);
+
+  --color-go: oklch(0.8 0.15 155);
+  --color-go-dim: oklch(0.8 0.15 155 / 0.14);
+  --color-stop: oklch(0.72 0.16 25);
+  --color-stop-dim: oklch(0.72 0.16 25 / 0.14);
+  --color-info: oklch(0.8 0.1 230);
+
+  --font-sans: 'Source Sans 3 Variable', 'Frutiger', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root {
   color-scheme: dark;
+  caret-color: var(--color-sign);
+  scrollbar-color: var(--color-line-strong) transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: var(--color-sign);
+  color: var(--color-sign-ink);
+}
+
+/* One visible keyboard focus for every control. In the base layer, so utilities such as outline-none override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-sign);
+    outline-offset: 2px;
+  }
+}
+
+/* The one authored motion: a split-flap turn when the board changes (clip number). */
+@keyframes flap {
+  from {
+    transform: perspective(400px) rotateX(-80deg);
+    opacity: 0;
+  }
+  to {
+    transform: perspective(400px) rotateX(0);
+    opacity: 1;
+  }
+}
+
+@utility flap {
+  transform-origin: 50% 0;
+  animation: flap 420ms var(--ease-out-expo) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flap {
+    animation: none;
+  }
 }

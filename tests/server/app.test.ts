@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from '../../src/server/app.ts'
+import { createApp, errorHandler } from '../../src/server/app.ts'
 import type { JobManager } from '../../src/server/jobs.ts'
 import { HttpError } from '../../src/server/errors.ts'
 import { makeRun } from './helpers.ts'
@@ -68,6 +68,26 @@ describe('HTTP API', () => {
   it('validates review decisions', async () => {
     await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'published' }).expect(400)
     await request(app()).patch('/api/runs/run1/clips/abc').send({ status: 'approved' }).expect(400)
+    await request(app()).patch('/api/runs/run1/clips/1').send({}).expect(400)
+  })
+
+  it('saves an edited caption, and clears it back to the default with null', async () => {
+    const saved = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'Che momento\n#twitchitalia' }).expect(200)
+    expect(saved.body.data.caption).toBe('Che momento\n#twitchitalia')
+    await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'x'.repeat(2201) }).expect(400)
+    const cleared = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: null }).expect(200)
+    expect(cleared.body.data.caption).toBeNull()
+  })
+
+  it('proposes AI captions when configured, and explains how to configure it otherwise', async () => {
+    const suggest = vi.fn(async () => ['uno', 'due', 'tre'])
+    const withClaude = createApp({ outputRoot: root, jobs, render, captions: { suggest } })
+    const res = await request(withClaude).post('/api/runs/run1/clips/1/captions').send({}).expect(200)
+    expect(res.body.data).toEqual(['uno', 'due', 'tre'])
+    expect(suggest).toHaveBeenCalledWith('run1', 1)
+
+    const missing = await request(app()).post('/api/runs/run1/clips/1/captions').send({}).expect(503)
+    expect(missing.body.error).toMatch(/GEMINI_API_KEY/)
   })
 
   it('requires JSON bodies on writes, so plain HTML forms cannot trigger them', async () => {
@@ -90,13 +110,113 @@ describe('HTTP API', () => {
       layout: { kind: 'facecam', cam: { x: 0.7, y: 0, width: 0.3, height: 0.3 } },
       start: 10,
       end: 40,
+      subtitles: false,
+      cuts: [],
     })
+  })
+
+  it('accepts the new layouts in render requests', async () => {
+    render.mockResolvedValue({ rank: 1 })
+    const cam = { x: 0.7, y: 0, width: 0.3, height: 0.3 }
+
+    for (const layout of [{ kind: 'blurzoom' }, { kind: 'zoom' }, { kind: 'pip', cam }, { kind: 'reaction', cam }]) {
+      await request(app()).post('/api/runs/run1/clips/1/render').send({ layout, start: 10, end: 40 }).expect(200)
+    }
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'pip' }, start: 10, end: 40 }).expect(400)
+  })
+
+  it('serves a JPEG preview of a validated 9:16 layout', async () => {
+    const preview = vi.fn().mockResolvedValue(Buffer.from('jpeg-bytes'))
+    const withPreview = createApp({ outputRoot: root, jobs, render, preview })
+
+    const res = await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'zoom' }, at: 3 }).expect(200)
+
+    expect(res.headers['content-type']).toMatch(/image\/jpeg/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(preview).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'zoom' }, at: 3 })
+    await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'none' }, at: 3 }).expect(400)
+    await request(withPreview).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'zoom' }, at: -1 }).expect(400)
+  })
+
+  it('refuses previews beyond the parallel limit, so ffmpeg cannot pile up', async () => {
+    const pending: Array<(image: Buffer) => void> = []
+    const preview = vi.fn(() => new Promise<Buffer>((resolve) => pending.push(resolve)))
+    const server = createApp({ outputRoot: root, jobs, render, preview })
+    const ask = () => request(server).post('/api/runs/run1/clips/1/preview').send({ layout: { kind: 'blur' }, at: 1 })
+
+    const running = [ask().then((res) => res), ask().then((res) => res)]
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(2))
+    const refused = await ask().expect(429)
+    pending.forEach((resolve) => resolve(Buffer.from('jpeg')))
+    await Promise.all(running)
+    preview.mockResolvedValue(Buffer.from('jpeg'))
+    await ask().expect(200)
+
+    expect(refused.body.error).toMatch(/preview/i)
+  })
+
+  it('passes the subtitles flag through to the renderer', async () => {
+    render.mockResolvedValue({ rank: 1 })
+
+    await request(app())
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true, cuts: [] })
+      .expect(200)
+
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: { kind: 'blur' }, start: 10, end: 40, subtitles: true, cuts: [] })
+  })
+
+  it('refuses a second render of the same clip while the first is running', async () => {
+    let finish: (value: unknown) => void = () => {}
+    render.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const server = app()
+    const body = { layout: { kind: 'blur' }, start: 10, end: 40 }
+
+    const first = request(server).post('/api/runs/run1/clips/1/render').send(body).then((res) => res)
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    const second = await request(server).post('/api/runs/run1/clips/1/render').send(body).expect(409)
+    finish({ rank: 1 })
+    await first
+
+    expect(second.body.error).toBe('A render is already running for clip 1')
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks clips being rendered in the run detail, and clears the mark when the render fails', async () => {
+    let fail: (reason: unknown) => void = () => {}
+    render.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+    const server = app()
+
+    const done = request(server)
+      .post('/api/runs/run1/clips/1/render')
+      .send({ layout: { kind: 'blur' }, start: 10, end: 40 })
+      .then((res) => res)
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    const during = await request(server).get('/api/runs/run1').expect(200)
+    fail(new HttpError(400, 'bad range'))
+    await done
+    const after = await request(server).get('/api/runs/run1').expect(200)
+
+    expect(during.body.data.clips[0].rendering).toBe(true)
+    expect(after.body.data.clips[0].rendering).toBe(false)
+  })
+
+  it('validates the cuts of a render request', async () => {
+    render.mockResolvedValue({ rank: 1 })
+    const body = { layout: { kind: 'blur' }, start: 10, end: 40 }
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: [{ start: 12, end: 15 }] })
+    expect(render).toHaveBeenCalledWith('run1', 1, { ...body, subtitles: false, cuts: [{ start: 12, end: 15 }] })
+
+    const backwards = await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: [{ start: 15, end: 12 }] })
+    expect(backwards.status).toBe(400)
+    const tooMany = Array.from({ length: 21 }, (_, i) => ({ start: 10 + i, end: 10.5 + i }))
+    expect((await request(app()).post('/api/runs/run1/clips/1/render').send({ ...body, cuts: tooMany })).status).toBe(400)
   })
 
   it('maps layout none to a horizontal render and rejects regions outside the frame', async () => {
     render.mockResolvedValue({ rank: 1 })
     await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'none' }, start: 1, end: 9 })
-    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9 })
+    expect(render).toHaveBeenCalledWith('run1', 1, { layout: null, start: 1, end: 9, subtitles: false, cuts: [] })
 
     await request(app())
       .post('/api/runs/run1/clips/1/render')
@@ -156,16 +276,30 @@ describe('HTTP API', () => {
       .send({ layout: { kind: 'crop' }, start: 1, end: 9 })
       .expect(500)
 
-    expect(res.body.error).toBe('ffmpeg failed with exit code 1')
+    expect(res.body.error).toBe('Internal server error: see the server log')
     expect(logError).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a response already under way alone when the browser drops the request', () => {
+    const json = vi.fn()
+    const next = vi.fn()
+    const res = { headersSent: true, status: vi.fn(() => ({ json })), json }
+    const aborted = Object.assign(new Error('Request aborted'), { status: 400 })
+
+    errorHandler(vi.fn())(aborted, {} as never, res as never, next)
+
+    expect(res.status).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith(aborted)
   })
 
   it('logs server-side HTTP errors such as a corrupt review file', async () => {
     const logError = vi.fn()
     await writeFile(join(root, 'run1', 'review.json'), 'not json')
 
-    await request(createApp({ outputRoot: root, jobs, render, logError })).get('/api/runs/run1').expect(500)
+    const res = await request(createApp({ outputRoot: root, jobs, render, logError })).get('/api/runs/run1').expect(500)
 
+    expect(res.body.error).toBe('Cannot read review of run run1')
+    expect(String(res.body.error)).not.toContain(root)
     expect(logError).toHaveBeenCalledTimes(1)
   })
 

@@ -1,10 +1,13 @@
-export type Route = { readonly page: 'home' } | { readonly page: 'run'; readonly id: string }
+export type Route = { readonly page: 'home' } | { readonly page: 'run'; readonly id: string; readonly clip: number | null }
 
-const RUN_ROUTE = /^#\/runs\/([A-Za-z0-9][A-Za-z0-9_-]{0,79})$/
+const RUN_ROUTE = /^#\/runs\/([A-Za-z0-9][A-Za-z0-9_-]{0,79})(?:\/clips\/([1-9]\d{0,3}))?$/
 
 export function parseRoute(hash: string): Route {
   const match = RUN_ROUTE.exec(hash)
-  return match?.[1] ? { page: 'run', id: match[1] } : { page: 'home' }
+  if (!match?.[1]) return { page: 'home' }
+  return { page: 'run', id: match[1], clip: match[2] ? Number(match[2]) : null }
 }
 
 export const runHref = (id: string): string => `#/runs/${id}`
+
+export const clipHref = (id: string, rank: number): string => `#/runs/${id}/clips/${rank}`

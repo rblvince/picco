@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { selectClips } from '../src/core/clips.ts'
+import { durationAdvice, selectClips } from '../src/core/clips.ts'
 import type { Peak } from '../src/core/types.ts'
 
 const peak = (start: number, end: number, score: number): Peak => ({
@@ -15,9 +15,18 @@ describe('selectClips', () => {
   it('starts the clip before the chat reaction and ends after it', () => {
     const [clip] = selectClips([peak(600, 615, 10)], base)
 
-    expect(clip!.start).toBe(580)
-    expect(clip!.end).toBeGreaterThanOrEqual(625)
+    expect(clip!.start).toBe(588)
+    expect(clip!.end).toBeGreaterThanOrEqual(621)
     expect(clip!.score).toBe(10)
+  })
+
+  it('keeps default clips in the TikTok sweet spot of 15-35 seconds', () => {
+    const clips = selectClips([peak(600, 603, 10), peak(1200, 1215, 8), peak(2000, 2300, 6)], base)
+
+    for (const clip of clips) {
+      expect(clip.end - clip.start).toBeGreaterThanOrEqual(15)
+      expect(clip.end - clip.start).toBeLessThanOrEqual(35)
+    }
   })
 
   it('extends short moments to the minimum duration', () => {
@@ -45,7 +54,7 @@ describe('selectClips', () => {
     for (const clip of clips) {
       expect(clip.start).toBeGreaterThanOrEqual(0)
       expect(clip.end).toBeLessThanOrEqual(3600)
-      expect(clip.end - clip.start).toBeGreaterThanOrEqual(30)
+      expect(clip.end - clip.start).toBeGreaterThanOrEqual(18)
     }
   })
 
@@ -65,12 +74,24 @@ describe('selectClips', () => {
   })
 
   it('returns nothing for a VOD shorter than the minimum clip', () => {
-    expect(selectClips([peak(5, 10, 3)], { durationSeconds: 20 })).toEqual([])
+    expect(selectClips([peak(5, 10, 3)], { durationSeconds: 15 })).toEqual([])
   })
 
   it('does not mutate the input peaks', () => {
     const peaks = Object.freeze([Object.freeze(peak(600, 610, 5))])
 
     expect(() => selectClips(peaks, base)).not.toThrow()
+  })
+})
+
+describe('durationAdvice', () => {
+  it('stays quiet inside the 15-35 second sweet spot', () => {
+    expect(durationAdvice(15)).toBeNull()
+    expect(durationAdvice(35)).toBeNull()
+  })
+
+  it('warns about clips that are too short or too long for TikTok', () => {
+    expect(durationAdvice(9)).toMatch(/breve/)
+    expect(durationAdvice(48)).toMatch(/lunga/)
   })
 })

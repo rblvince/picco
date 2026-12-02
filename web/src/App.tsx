@@ -10,19 +10,23 @@ function subscribe(onChange: () => void): () => void {
 
 export function App() {
   const route = parseRoute(useSyncExternalStore(subscribe, () => window.location.hash))
+  const wide = route.page === 'run'
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-zinc-800/80">
-        <div className="mx-auto flex max-w-6xl items-baseline gap-3 px-4 py-4">
-          <a href="#/" className="text-xl font-semibold tracking-tight">
-            Picco<span className="text-peak">.</span>
+      <header className="sticky top-0 z-20 bg-sign-ink/95">
+        <div className={`mx-auto flex h-14 items-center gap-4 px-4 sm:px-6 ${wide ? 'max-w-[1680px]' : 'max-w-6xl'}`}>
+          <a href="#/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-white">
+            <span aria-hidden className="grid size-7 place-items-center rounded-[3px] bg-white text-base leading-none font-black text-sign-ink">
+              P
+            </span>
+            Picco
           </a>
-          <span className="text-sm text-zinc-500">clip dai picchi della chat</span>
+          <span className="hidden text-sm text-ink-3 sm:inline">clip dai picchi della chat</span>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        {route.page === 'run' ? <RunPage key={route.id} id={route.id} /> : <Home />}
+      <main className={`mx-auto px-4 py-6 sm:px-6 ${wide ? 'max-w-[1680px]' : 'max-w-6xl sm:py-10'}`}>
+        {route.page === 'run' ? <RunPage key={route.id} id={route.id} clip={route.clip} /> : <Home />}
       </main>
     </div>
   )

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseLayout, parseRegion, verticalArgs, verticalFilter } from '../src/infra/vertical.ts'
+import { parseLayout, parseRegion, projectArgs, projectPreviewArgs } from '../src/infra/vertical.ts'
+import { makeProject, videoLayer } from './edl/fixtures.ts'
 
 describe('parseRegion', () => {
   it('parses x,y,w,h fractions of the frame', () => {
@@ -40,53 +41,146 @@ describe('parseLayout', () => {
   })
 
   it('rejects unknown layouts', () => {
-    expect(() => parseLayout('zoom', undefined)).toThrow(/layout/)
+    expect(() => parseLayout('spin', undefined)).toThrow(/layout/)
+  })
+
+  it('accepts the new layouts, with a region where the camera is needed', () => {
+    expect(parseLayout('blurzoom', undefined)).toEqual({ kind: 'blurzoom' })
+    expect(parseLayout('zoom', undefined)).toEqual({ kind: 'zoom' })
+    expect(parseLayout('pip', '0,0,0.3,0.3')).toEqual({ kind: 'pip', cam: { x: 0, y: 0, width: 0.3, height: 0.3 } })
+    expect(parseLayout('reaction', '0,0,0.3,0.3')?.kind).toBe('reaction')
+    expect(() => parseLayout('pip', undefined)).toThrow(/--facecam/)
   })
 })
 
-describe('verticalFilter', () => {
-  it('blur: blurred fill background with the full frame centered on top', () => {
-    const filter = verticalFilter({ kind: 'blur' })
+const graphOf = (args: readonly string[]): string => args[args.indexOf('-filter_complex') + 1] ?? ''
+const audioOf = (args: readonly string[]): string => args[args.indexOf('-af') + 1] ?? ''
+const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
 
-    expect(filter).toContain('boxblur')
-    expect(filter).toContain('overlay=(W-w)/2:(H-h)/2')
-    expect(filter).toContain('1080:1920')
-    expect(filter.endsWith('[v]')).toBe(true)
+describe('projectArgs: punch-in at the chat peak', () => {
+  const punchOnly = makeProject(undefined, { finish: { ...makeProject().finish, loop: false } })
+
+  it('zooms in quickly at the peak second, before the burned script', () => {
+    const filter = graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4', { subtitlesPath: '/tmp/c.ass', peakSeconds: 4.5 }))
+
+    expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.08\*min\(1,max\(0,\(in\/30-4\.500\)/)
+    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('ass='))
+    expect(filter.endsWith(',format=yuv420p[v]')).toBe(true)
   })
 
-  it('crop: centered 9:16 crop', () => {
-    const filter = verticalFilter({ kind: 'crop' })
-
-    expect(filter).toContain('crop=')
-    expect(filter).toContain('scale=1080:1920')
-    expect(filter).not.toContain('boxblur')
-  })
-
-  it('facecam: stacks the camera region above the gameplay', () => {
-    const filter = verticalFilter({ kind: 'facecam', cam: { x: 0.7, y: 0.05, width: 0.25, height: 0.3 } })
-
-    expect(filter).toContain('crop=w=iw*0.2500:h=ih*0.3000:x=iw*0.7000:y=ih*0.0500')
-    expect(filter).toContain('vstack')
-    expect(filter).toContain('1080:768')
-    expect(filter).toContain('1080:1152')
+  it('has no punch-in without a peak, and refuses a peak that is not a time', () => {
+    expect(graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4'))).not.toContain('zoompan')
+    expect(() => projectArgs('in.mp4', punchOnly, 'out.mp4', { peakSeconds: Number.NaN })).toThrow(/peak/i)
+    expect(() => projectArgs('in.mp4', punchOnly, 'out.mp4', { peakSeconds: -1 })).toThrow(/peak/i)
   })
 })
 
-describe('verticalArgs', () => {
-  it('renders with the filter graph and keeps audio when present', () => {
-    const args = verticalArgs('/in/clip.source.mp4', { kind: 'blur' }, '/out/clip.mp4')
+describe('projectArgs: loop ending', () => {
+  const looped = makeProject(undefined, { finish: { ...makeProject().finish, punchIn: false } })
 
-    expect(args.slice(0, 5)).toEqual(['-hide_banner', '-y', '-i', '/in/clip.source.mp4', '-filter_complex'])
+  it('dissolves the last 0.35 s into the first frame, under the burned script', () => {
+    const filter = graphOf(projectArgs('in.mp4', looped, 'out.mp4', { subtitlesPath: '/tmp/c.ass' }))
+
+    expect(filter).toContain('trim=end_frame=1')
+    expect(filter).toContain('[loopmain]tpad=stop_mode=clone:stop_duration=0.350[loopbody]')
+    expect(filter).toContain('xfade=transition=fade:duration=0.350:offset=29.650')
+    expect(filter.indexOf('xfade')).toBeLessThan(filter.indexOf('ass='))
+  })
+
+  it('loops after the punch-in, so the replay starts on the plain frame', () => {
+    const filter = graphOf(projectArgs('in.mp4', makeProject(), 'out.mp4', { peakSeconds: 2 }))
+    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('xfade'))
+  })
+
+  it('fades the audio out at the end and back in at the start, so the replay never clicks', () => {
+    expect(audioOf(projectArgs('in.mp4', looped, 'out.mp4'))).toBe(`volume=0.00dB,${LOUDNORM},afade=t=in:d=0.080,afade=t=out:st=29.700:d=0.300`)
+    const plain = makeProject(undefined, { finish: { ...looped.finish, loop: false } })
+    expect(audioOf(projectArgs('in.mp4', plain, 'out.mp4'))).toBe(`volume=0.00dB,${LOUDNORM}`)
+    expect(graphOf(projectArgs('in.mp4', plain, 'out.mp4'))).not.toContain('xfade')
+  })
+
+  it('refuses a clip too short to loop', () => {
+    const short = makeProject(undefined, { range: { start: 110, end: 110.5 }, finish: looped.finish })
+    expect(() => projectArgs('in.mp4', short, 'out.mp4')).toThrow(/loop/i)
+  })
+})
+
+describe('projectArgs: audio and burned script', () => {
+  const project = makeProject(undefined, { finish: { ...makeProject().finish, punchIn: false, loop: false } })
+
+  it('normalises loudness to the TikTok target of about -14 LUFS at 48 kHz', () => {
+    const args = projectArgs('in.mp4', project, 'out.mp4')
+    expect(audioOf(args)).toContain(LOUDNORM)
+    expect(args).toEqual(expect.arrayContaining(['-ar', '48000']))
+  })
+
+  it('refuses script paths that could break out of the filter graph', () => {
+    expect(() => projectArgs('in.mp4', project, 'out.mp4', { subtitlesPath: "/tmp/x',drawbox[v]" })).toThrow(/subtitle path/i)
+    expect(() => projectArgs('in.mp4', project, 'out.mp4', { subtitlesPath: 'C:/tmp/x.ass' })).toThrow(/subtitle path/i)
+  })
+
+  it('finishes the joined audio inside the graph when the clip has cuts', () => {
+    const cut = makeProject(undefined, { cuts: [{ start: 120, end: 124 }] })
+    const args = projectArgs('in.mp4', cut, 'out.mp4')
+    expect(graphOf(args)).toMatch(/\[cuta\]volume=0\.00dB,loudnorm=I=-14:TP=-1\.5:LRA=11,afade=t=in:d=0\.080,afade=t=out:st=25\.700:d=0\.300\[a\]$/)
+    expect(args).not.toContain('0:a?')
+    expect(args).not.toContain('-af')
+  })
+})
+
+describe('projectArgs', () => {
+  const project = makeProject([videoLayer('game')], { finish: { ...makeProject().finish, punchIn: false, loop: false } })
+
+  it('seeks to the range inside the source and renders the compiled graph', () => {
+    const args = projectArgs('/in/src.mp4', project, '/out/clip.mp4')
+    expect(args.slice(2, 8)).toEqual(['-ss', '10.000', '-i', '/in/src.mp4', '-t', '30.000'])
+    expect(args[args.indexOf('-filter_complex') + 1]).toMatch(/^\[0:v\]null\[s0\];.*format=yuv420p\[v\]$/)
     expect(args).toEqual(expect.arrayContaining(['-map', '[v]', '0:a?']))
     expect(args.at(-1)).toBe('/out/clip.mp4')
   })
+
+  it('joins the kept parts first when the project has cuts, and reads the picture from them', () => {
+    const cut = { ...project, cuts: [{ start: 115, end: 120 }] }
+    const args = projectArgs('/in/src.mp4', cut, '/out/clip.mp4')
+    const graph = args[args.indexOf('-filter_complex') + 1] ?? ''
+    expect(graph).toContain('[0:v]trim=start=0.000:end=5.000')
+    expect(graph).toContain('[0:v]trim=start=10.000:end=30.000')
+    expect(graph).toContain('[cutv]null[s0]')
+    expect(graph).toMatch(/\[cuta\]volume=0\.00dB,loudnorm=I=-14:[^;]*\[a\]$/)
+    expect(args).toEqual(expect.arrayContaining(['-map', '[a]']))
+  })
+
+  it('applies the finishing touches the project asks for: punch-in at the peak, loop, burned script', () => {
+    const finished = makeProject()
+    const graph = projectArgs('in.mp4', finished, 'out.mp4', { peakSeconds: 4, subtitlesPath: '/tmp/x.ass' })
+    const filter = graph[graph.indexOf('-filter_complex') + 1] ?? ''
+    expect(filter).toContain('zoompan=')
+    expect(filter).toContain('xfade=transition=fade')
+    expect(filter.endsWith("ass=filename='/tmp/x.ass',format=yuv420p[v]")).toBe(true)
+    expect(projectArgs('in.mp4', project, 'out.mp4', { peakSeconds: 4 }).join(' ')).not.toContain('zoompan')
+  })
+
+  it('sets the audio gain and silences a muted clip', () => {
+    const louder = projectArgs('in.mp4', { ...project, audio: { gainDb: 3.5, muted: false } }, 'out.mp4')
+    expect(louder[louder.indexOf('-af') + 1]).toMatch(/^volume=3\.50dB,loudnorm=/)
+    const muted = projectArgs('in.mp4', { ...project, audio: { gainDb: 3.5, muted: true } }, 'out.mp4')
+    expect(muted[muted.indexOf('-af') + 1]).toMatch(/^volume=0,loudnorm=/)
+  })
 })
 
-describe('verticalArgs with a trim', () => {
-  it('seeks before the input and limits the duration', () => {
-    const args = verticalArgs('in.mp4', { kind: 'crop' }, 'out.mp4', { offset: 4.5, duration: 30 })
+describe('projectPreviewArgs', () => {
+  it('renders one frame of the project frozen at the output second, seeking the source there', () => {
+    const project = makeProject([videoLayer('game')], { cuts: [{ start: 112, end: 118 }] })
+    const args = projectPreviewArgs('/in/src.mp4', project, '/out/p.jpg', 4)
+    expect(args.slice(2, 6)).toEqual(['-ss', '20.000', '-i', '/in/src.mp4'])
+    expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-an']))
+    expect(args[args.indexOf('-filter_complex') + 1]).not.toContain('trim=start')
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('trim=duration=1.0000,')
+    expect(args.at(-1)).toBe('/out/p.jpg')
+  })
 
-    expect(args.slice(2, 8)).toEqual(['-ss', '4.500', '-i', 'in.mp4', '-t', '30.000'])
-    expect(args.at(-1)).toBe('out.mp4')
+  it('clamps a moment past the end to the last frame of the clip', () => {
+    const args = projectPreviewArgs('/in/src.mp4', makeProject(), '/out/p.jpg', 99)
+    expect(Number(args[args.indexOf('-ss') + 1])).toBeCloseTo(39.967, 2)
   })
 })

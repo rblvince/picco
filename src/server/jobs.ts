@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { probeVideo } from '../infra/probe.ts'
 import type { CommandRunner } from '../infra/process.ts'
 import type { Layout } from '../infra/vertical.ts'
 import { runPipeline, type Binaries, type PipelineConfig, type PipelineDeps } from '../pipeline.ts'
@@ -101,7 +102,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         layout: request.layout,
       }
       try {
-        pipeline(config, { run, log }).then(
+        pipeline(config, { run, log, probe: (path) => probeVideo(run, bins.ffmpeg, path) }).then(
           () => finish(id, null),
           (error: unknown) => finish(id, error),
         )

@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs'
-import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import type { Span } from '../core/cuts.ts'
+import { readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, join, sep } from 'node:path'
 import { z } from 'zod'
 import type { Bucket, Peak } from '../core/types.ts'
 import type { Layout } from '../infra/vertical.ts'
+import { MAX_CAPTION_LENGTH } from '../core/caption.ts'
 import { HttpError } from './errors.ts'
 import { clipStatusSchema, layoutSchema, type ClipStatus } from './schemas.ts'
 
@@ -38,6 +40,10 @@ const clipEditSchema = z.object({
   layout: layoutSchema.nullable().optional(),
   start: z.number().optional(),
   end: z.number().optional(),
+  subtitles: z.boolean().optional(),
+  cuts: z.array(z.object({ start: z.number(), end: z.number() })).optional(),
+  /** null restores the default caption. */
+  caption: z.string().max(MAX_CAPTION_LENGTH).nullable().optional(),
 })
 export type ClipEdit = z.infer<typeof clipEditSchema>
 
@@ -66,12 +72,20 @@ export interface RunClip {
   readonly sourceEnd: number
   readonly status: ClipStatus
   readonly layout: Layout | null
+  /** Whether the final file has burned-in captions. */
+  readonly subtitles: boolean
+  /** Parts removed from the range at the last render, in VOD seconds. */
+  readonly cuts: readonly Span[]
+  /** Caption saved for TikTok, null when the default one is used. */
+  readonly caption: string | null
   /** Basename of the clip to publish, null when the run was analysis-only. */
   readonly file: string | null
   /** Basename of the horizontal cut used for re-rendering. */
   readonly sourceFile: string | null
   /** Modification time of the final file, for cache busting. */
   readonly version: number
+  /** Set by the API while a render of this clip is in flight; never stored. */
+  readonly rendering?: boolean
 }
 
 export interface RunDetail extends Omit<RunSummary, 'clipCount' | 'approvedCount'> {
@@ -92,7 +106,7 @@ async function readJson<T>(path: string, schema: z.ZodType<T>, what: string): Pr
   try {
     raw = JSON.parse(await readFile(path, 'utf8'))
   } catch (error: unknown) {
-    throw new HttpError(500, `Cannot read ${what}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new HttpError(500, `Cannot read ${what}`, { cause: error })
   }
   const parsed = schema.safeParse(raw)
   if (!parsed.success) throw new HttpError(500, `${what} is malformed`)
@@ -119,7 +133,7 @@ async function mtime(path: string): Promise<number> {
   }
 }
 
-const clipName = (rank: number): string => `clip-${String(rank).padStart(2, '0')}`
+export const clipName = (rank: number): string => `clip-${String(rank).padStart(2, '0')}`
 
 async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout: Layout | null, edit: ClipEdit | undefined): Promise<RunClip> {
   const file = clip.file ? basename(clip.file) : null
@@ -135,6 +149,9 @@ async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout
     sourceEnd: clip.end,
     status: edit?.status ?? 'pending',
     layout: edit?.layout === undefined ? runLayout : edit.layout,
+    subtitles: edit?.subtitles ?? false,
+    cuts: edit?.cuts ?? [],
+    caption: edit?.caption ?? null,
     file,
     sourceFile,
     version: file ? await mtime(join(dir, file)) : 0,
@@ -189,7 +206,7 @@ export async function listRuns(root: string): Promise<RunSummary[]> {
 /** Serialises review writes per run so concurrent edits never lose each other. */
 const writeQueues = new Map<string, Promise<unknown>>()
 
-function queued<T>(key: string, task: () => Promise<T>): Promise<T> {
+export function queued<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = writeQueues.get(key) ?? Promise.resolve()
   const next = previous.then(task, task)
   writeQueues.set(key, next.catch(() => undefined))
@@ -220,5 +237,8 @@ export async function mediaPath(root: string, id: string, file: string): Promise
   const dir = runDir(root, id)
   const path = join(dir, file)
   if (!MEDIA_FILE.test(file) || !existsSync(path)) throw new HttpError(404, `Media ${file} not found`)
+  // A symlink in the run folder must not serve a file from elsewhere on the disk.
+  const [real, realRoot] = await Promise.all([realpath(path), realpath(root)])
+  if (!real.startsWith(realRoot + sep)) throw new HttpError(404, `Media ${file} not found`)
   return path
 }

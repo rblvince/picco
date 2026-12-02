@@ -4,7 +4,10 @@ import {
   fieldsFor,
   fromDisplay,
   propertyAt,
+  addShape,
+  addText,
   setBorder,
+  setBox,
   setVisible,
   toggleKey,
   toDisplay,
@@ -114,5 +117,28 @@ describe('toggleKey', () => {
     expect(tryEdit(project, () => keyed).ok).toBe(true)
     expect(keyed.layers[0]).toMatchObject({ transform: { x: [{ t: T }], y: [{ t: T }] } })
     expect(toggleKey(keyed, 'hook', 'x', T).layers[0]).toMatchObject({ transform: { x: 540, y: 300 } })
+  })
+})
+
+describe('adding texts and shapes', () => {
+  it('adds a text on top, visible from the playhead, with a fresh valid id', () => {
+    const project = makeProject([videoLayer('game'), textLayer('text-1')])
+    const { project: next, id } = addText(project, T)
+    expect(id).toBe('text-2')
+    expect(next.layers.at(-1)).toMatchObject({ id, kind: 'text', visible: { start: T, end: project.range.end } })
+    expect(tryEdit(project, () => next).ok).toBe(true)
+  })
+
+  it('adds a full-width yellow bar on top', () => {
+    const { project: next, id } = addShape(makeProject())
+    expect(next.layers.at(-1)).toMatchObject({ id: 'rect-1', kind: 'rect', color: 'yellow', box: { width: 1080 } })
+    expect(id).toBe('rect-1')
+    expect(tryEdit(makeProject(), () => next).ok).toBe(true)
+  })
+
+  it('edits one side of a shape box, and leaves other layers alone', () => {
+    const project = makeProject([videoLayer('game'), rectLayer('bar')])
+    expect(setBox(project, 'bar', { height: 40 }).layers[1]).toMatchObject({ box: { x: 0, y: 760, width: 1080, height: 40 } })
+    expect(setBox(project, 'game', { height: 40 })).toBe(project)
   })
 })

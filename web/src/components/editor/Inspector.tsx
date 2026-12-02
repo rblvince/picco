@@ -1,8 +1,8 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
-import { setAudio, setFinish, setKeyframeEase, setProperty, updateLayer } from '../../../../src/core/edl/ops.ts'
+import { removeLayer, setAudio, setFinish, setKeyframeEase, setProperty, updateLayer } from '../../../../src/core/edl/ops.ts'
 import { MAX_GAIN_DB, MIN_GAIN_DB } from '../../../../src/core/edl/schema.ts'
-import { TEXT_STYLES, type ClipProject, type Finish, type Layer, type TextStyle } from '../../../../src/core/edl/types.ts'
-import { fieldsFor, propertyAt, setBorder, setVisible, toggleKey, tryEdit } from '../../lib/editor/inspector.ts'
+import { SHAPE_COLORS, TEXT_STYLES, type Box, type ClipProject, type Finish, type Layer, type ShapeLayer, type TextStyle } from '../../../../src/core/edl/types.ts'
+import { addShape, addText, fieldsFor, propertyAt, setBorder, setBox, setVisible, toggleKey, tryEdit, type Added } from '../../lib/editor/inspector.ts'
 import type { Transport } from '../../lib/editor/transport.ts'
 import type { ProjectHistory } from '../../lib/editor/useProjectHistory.ts'
 import { ErrorNote } from '../ui.tsx'
@@ -25,6 +25,14 @@ const FINISH_LABELS: readonly (readonly [keyof Omit<Finish, 'hookSlot'>, string]
   ['signature', 'Firma Picco'],
   ['punchIn', 'Punch-in sul picco'],
   ['loop', 'Finale in loop'],
+]
+type ShapeColor = ShapeLayer['color']
+const SHAPE_LABELS: Readonly<Record<ShapeColor, string>> = { yellow: 'Giallo', ink: 'Scuro', paper: 'Bianco' }
+const BOX_FIELDS: readonly (readonly [keyof Box, string])[] = [
+  ['x', 'X'],
+  ['y', 'Y'],
+  ['width', 'Larghezza'],
+  ['height', 'Altezza'],
 ]
 const DEFAULT_BORDER = { px: 6, color: 'yellow' } as const
 
@@ -58,6 +66,15 @@ export function Inspector({ project, transport, history, selected, onSelect, dis
     if (result.project !== project) history.apply(() => result.project)
   }
 
+  const add = (make: (project: ClipProject) => Added): void => {
+    if (disabled) return
+    const added = make(project)
+    edit(() => added.project)
+    onSelect(added.id)
+  }
+
+  const removable = layer !== null && (layer.kind === 'text' || layer.kind === 'rect') && !off
+
   return (
     <div className="space-y-4">
       <label className="grid gap-1.5 text-xs text-ink-2">
@@ -72,6 +89,25 @@ export function Inspector({ project, transport, history, selected, onSelect, dis
           ))}
         </select>
       </label>
+      <div className="flex flex-wrap gap-1.5">
+        <VisibleButton disabled={disabled} onClick={() => add((p) => addText(p, t))}>
+          + Testo
+        </VisibleButton>
+        <VisibleButton disabled={disabled} onClick={() => add(addShape)}>
+          + Rettangolo
+        </VisibleButton>
+        {removable && (
+          <VisibleButton
+            disabled={false}
+            onClick={() => {
+              edit((p) => removeLayer(p, layer.id))
+              onSelect(null)
+            }}
+          >
+            Elimina {layer.name}
+          </VisibleButton>
+        )}
+      </div>
 
       {layer && <LayerFields layer={layer} project={project} t={t} disabled={off} edit={edit} />}
 
@@ -204,6 +240,39 @@ function LayerFields({ layer, project, t, disabled, edit }: LayerProps) {
               />
             )}
           </div>
+        </Group>
+      )}
+
+      {layer.kind === 'rect' && (
+        <Group title="Rettangolo">
+          {BOX_FIELDS.map(([key, label]) => (
+            <label key={`${layer.id}-${key}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-xs text-ink-2">
+              {label}
+              <input
+                type="number"
+                value={layer.box[key]}
+                disabled={disabled}
+                onChange={(event) => {
+                  const value = Number(event.target.value)
+                  if (event.target.value !== '' && Number.isFinite(value)) edit((p) => setBox(p, layer.id, { [key]: value }))
+                }}
+                className={`${INPUT} font-mono tabular-nums`}
+              />
+            </label>
+          ))}
+          <select
+            aria-label="Colore del rettangolo"
+            value={layer.color}
+            disabled={disabled}
+            onChange={(event) => edit((p) => updateLayer(p, layer.id, (current) => ({ ...current, color: event.target.value as ShapeColor }) as Layer))}
+            className={INPUT}
+          >
+            {SHAPE_COLORS.map((color) => (
+              <option key={color} value={color}>
+                {SHAPE_LABELS[color]}
+              </option>
+            ))}
+          </select>
         </Group>
       )}
 

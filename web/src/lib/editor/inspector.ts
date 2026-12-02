@@ -3,9 +3,9 @@
  * units, and a guard so an edit the schema would refuse never reaches the history (or the autosave).
  */
 import { valueAt } from '../../../../src/core/edl/evaluate.ts'
-import { toggleKeyframe, updateLayer } from '../../../../src/core/edl/ops.ts'
+import { addLayer, toggleKeyframe, updateLayer } from '../../../../src/core/edl/ops.ts'
 import { MAX_ROTATION, MAX_SCALE, MIN_SCALE, projectSchema } from '../../../../src/core/edl/schema.ts'
-import type { ClipProject, Keyframe, Layer, Seconds, Span, TransformProp, VideoLayer } from '../../../../src/core/edl/types.ts'
+import type { Box, ClipProject, Keyframe, Layer, Seconds, ShapeLayer, Span, TextLayer, TransformProp, VideoLayer } from '../../../../src/core/edl/types.ts'
 
 export interface Field {
   readonly prop: TransformProp
@@ -102,4 +102,52 @@ export function toggleKey(project: ClipProject, id: string, prop: TransformProp,
     (next, current) => toggleKeyframe(next, id, current, t, propertyAt(layer, current, t, project.source.fps).value),
     project,
   )
+}
+
+/** The first `prefix-N` id the project does not use yet. */
+function freshId(project: ClipProject, prefix: string): string {
+  const taken = new Set(project.layers.map((layer) => layer.id))
+  let n = 1
+  while (taken.has(`${prefix}-${n}`)) n += 1
+  return `${prefix}-${n}`
+}
+
+export interface Added {
+  readonly project: ClipProject
+  readonly id: string
+}
+
+/** Where a new text lands: the hook band, clear of TikTok's top bar. */
+const NEW_TEXT_Y = 420
+/** A new shape: the full-width bar that splits a stacked layout. */
+const NEW_SHAPE: Box = { x: 0, y: 953, width: 1080, height: 14 }
+
+/** A new text on top of the stack, shown from the playhead to the end of the range. */
+export function addText(project: ClipProject, t: Seconds): Added {
+  const id = freshId(project, 'text')
+  const layer: TextLayer = {
+    id,
+    name: `Testo ${id.split('-')[1]}`,
+    visible: { start: t, end: project.range.end },
+    locked: false,
+    kind: 'text',
+    text: 'Testo',
+    style: 'hook',
+    upper: true,
+    transform: { x: 540, y: NEW_TEXT_Y, scale: 1, rotation: 0, opacity: 1 },
+  }
+  return { project: addLayer(project, layer), id }
+}
+
+/** A new shape on top of the stack, always visible. */
+export function addShape(project: ClipProject): Added {
+  const id = freshId(project, 'rect')
+  const layer: ShapeLayer = { id, name: `Rettangolo ${id.split('-')[1]}`, visible: null, locked: false, kind: 'rect', box: NEW_SHAPE, color: 'yellow' }
+  return { project: addLayer(project, layer), id }
+}
+
+export function setBox(project: ClipProject, id: string, patch: Partial<Box>): ClipProject {
+  const layer = project.layers.find((candidate) => candidate.id === id)
+  if (layer?.kind !== 'rect') return project
+  return updateLayer(project, id, (current) => ({ ...(current as ShapeLayer), box: { ...(current as ShapeLayer).box, ...patch } }))
 }

@@ -114,13 +114,33 @@ describe('drawPlan', () => {
   it('draws a blurred backdrop over the whole frame and leaves an unblurred one to the base colour', () => {
     const [op] = drawPlan(makeProject([backdrop(10)]), 120, PROXY)
     expect(op).toMatchObject({ kind: 'backdrop', buffer: { width: 25, height: 44 } })
-    expect(op?.src.width).toBeCloseTo(303.75)
+    expect(op?.kind === 'backdrop' && op.src.width).toBeCloseTo(303.75)
     expect(drawPlan(makeProject([backdrop(0)]), 120, PROXY)).toEqual([])
   })
 
-  it('keeps layer order and leaves text and rects to later steps', () => {
+  it('keeps video order and lays texts and shapes over every video, as libass burns them in last', () => {
     const project = makeProject([backdrop(10), videoLayer('game'), rectLayer('bar'), textLayer('hook'), videoLayer('cam')])
-    expect(drawPlan(project, 120, PROXY).map((op) => op.id)).toEqual(['bg', 'game', 'cam'])
+    expect(drawPlan(project, 120, PROXY).map((op) => op.id)).toEqual(['bg', 'game', 'cam', 'bar', 'hook'])
+  })
+
+  it('draws a shape at half scale in its colour', () => {
+    const [op] = drawPlan(makeProject([rectLayer('bar', { color: 'ink' })]), 120, PROXY)
+    expect(op).toEqual({ kind: 'rect', id: 'bar', rect: { x: 0, y: 380, width: 540, height: 7 }, color: '#121318' })
+  })
+
+  it('draws a text centred on its position with its style and case', () => {
+    const project = makeProject([textLayer('hook', { text: 'che colpo', transform: still({ y: 300, rotation: 10, opacity: 0.5 }) })])
+    const [op] = drawPlan(project, 120, PROXY)
+    expect(op).toMatchObject({ kind: 'text', id: 'hook', text: 'CHE COLPO', x: 270, y: 150, opacity: 0.5, look: { fill: '#ffffff', box: { color: '#000000' } } })
+    expect(op?.kind === 'text' && op.radians).toBeCloseTo(Math.PI / 18)
+    expect(op?.kind === 'text' && op.look.size).toBeCloseTo(60 * 0.71 * 0.5, 1)
+  })
+
+  it('keeps the typed case of a text that is not upper, and skips a faded-out one', () => {
+    const lower = makeProject([textLayer('t', { text: 'ciao {x}', upper: false, style: 'plain' })])
+    expect(drawPlan(lower, 120, PROXY)[0]).toMatchObject({ text: 'ciao (x)', look: { stroke: { color: '#000000' }, box: null } })
+    const gone = makeProject([textLayer('t', { transform: still({ opacity: 0 }) })])
+    expect(drawPlan(gone, 120, PROXY)).toEqual([])
   })
 
   it('draws nothing before the video has a size, and never mutates the project', () => {

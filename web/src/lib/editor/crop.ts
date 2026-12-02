@@ -37,6 +37,16 @@ export function croppable(project: ClipProject): CropLayer[] {
   return project.layers.filter(isCropLayer).filter((layer) => !layer.locked).reverse()
 }
 
+const area = (layer: CropLayer): number => layer.crop.width * layer.crop.height
+
+/**
+ * The order the source viewer paints the crops in: widest first, so a crop drawn inside another (the facecam
+ * over the full game frame) stays on top and can be grabbed. Equal areas keep their order.
+ */
+export function smallestOnTop(layers: readonly CropLayer[]): CropLayer[] {
+  return [...layers].sort((a, b) => area(b) - area(a))
+}
+
 const round = (value: number): number => Math.round(value * 10_000) / 10_000
 
 /** A resize that keeps `ratio`: the width follows the drag, bounded by the frame and the minimum size. */

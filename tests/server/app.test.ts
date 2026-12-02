@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from '../../src/server/app.ts'
+import { createApp, errorHandler } from '../../src/server/app.ts'
 import type { JobManager } from '../../src/server/jobs.ts'
 import { HttpError } from '../../src/server/errors.ts'
 import { makeRun } from './helpers.ts'
@@ -278,6 +278,18 @@ describe('HTTP API', () => {
 
     expect(res.body.error).toBe('Internal server error: see the server log')
     expect(logError).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a response already under way alone when the browser drops the request', () => {
+    const json = vi.fn()
+    const next = vi.fn()
+    const res = { headersSent: true, status: vi.fn(() => ({ json })), json }
+    const aborted = Object.assign(new Error('Request aborted'), { status: 400 })
+
+    errorHandler(vi.fn())(aborted, {} as never, res as never, next)
+
+    expect(res.status).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith(aborted)
   })
 
   it('logs server-side HTTP errors such as a corrupt review file', async () => {

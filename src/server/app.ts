@@ -86,8 +86,11 @@ const statusOf = (error: unknown): number | null => {
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null
 }
 
-function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
-  return (error: unknown, _req, res, _next) => {
+export function errorHandler(logError: (error: unknown) => void): ErrorRequestHandler {
+  return (error: unknown, _req, res, next) => {
+    // A stream already under way (a video the browser stopped loading) cannot get an error envelope:
+    // Express's own handler closes the connection.
+    if (res.headersSent) return next(error)
     if (error instanceof HttpError) {
       if (error.status >= 500) logError(error)
       return fail(res, error.status, error.message)

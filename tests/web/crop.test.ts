@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backdropRatio, cropRatio, croppable, dragCrop, setCrop } from '../../web/src/lib/editor/crop.ts'
+import { backdropRatio, cropRatio, croppable, dragCrop, setCrop, smallestOnTop } from '../../web/src/lib/editor/crop.ts'
 import { makeProject, rectLayer, SOURCE, videoLayer } from '../edl/fixtures.ts'
 
 const backdrop = {
@@ -28,6 +28,17 @@ describe('croppable', () => {
   it('lists the unlocked video and backdrop layers, top first', () => {
     const project = makeProject([backdrop, videoLayer('game'), rectLayer('bar'), videoLayer('cam', { locked: true })])
     expect(croppable(project).map((layer) => layer.id)).toEqual(['game', 'backdrop'])
+  })
+})
+
+describe('smallestOnTop', () => {
+  it('paints wider crops first so a crop inside another can still be grabbed', () => {
+    const game = videoLayer('game')
+    const cam = { ...videoLayer('cam'), crop: { x: 0.5, y: 0.4, width: 0.2, height: 0.25 } }
+    const project = makeProject([game, cam])
+
+    expect(smallestOnTop(croppable(project)).map((layer) => layer.id)).toEqual(['game', 'cam'])
+    expect(smallestOnTop([game, cam]).map((layer) => layer.id)).toEqual(['game', 'cam'])
   })
 })
 

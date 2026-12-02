@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { ClipProject, Region } from '../../../../src/core/edl/types.ts'
-import { croppable, dragCrop, lockRatio, setCrop, type CropLayer, type CropMode } from '../../lib/editor/crop.ts'
+import { croppable, dragCrop, lockRatio, setCrop, smallestOnTop, type CropLayer, type CropMode } from '../../lib/editor/crop.ts'
 import { followsPlayhead, mediaOf } from '../../lib/editor/playback.ts'
 import type { Transport } from '../../lib/editor/transport.ts'
 import type { ProjectHistory } from '../../lib/editor/useProjectHistory.ts'
@@ -60,7 +60,7 @@ export function SourceViewer({ project, src, transport, history, selected, onSel
     }
   }, [transport])
 
-  const layers = croppable(project)
+  const layers = smallestOnTop(croppable(project))
   const ratioOf = (layer: CropLayer): number => lockRatio(layer, project.source)
 
   const begin = (layer: CropLayer, mode: CropMode) => (event: PointerEvent<HTMLElement>): void => {

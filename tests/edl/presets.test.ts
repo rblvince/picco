@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { projectSchema } from '../../src/core/edl/schema.ts'
 import { applyClassic, applyPreset, camRegionOf, chatRatio, focusTooSoft, type PresetContext } from '../../src/core/edl/presets.ts'
 import type { Layer, VideoLayer } from '../../src/core/edl/types.ts'
+import { SAFE_ZONES } from '../../src/core/edl/safe-zones.ts'
 import { deepFreeze, makeProject, textLayer, videoLayer } from './fixtures.ts'
 
 const CAM = { x: 0.7, y: 0.6, width: 0.3, height: 0.4 }
@@ -145,5 +146,30 @@ describe('camRegionOf', () => {
     expect(camRegionOf(project, { kind: 'facecam', cam: CAM })).toEqual(CAM)
     expect(camRegionOf(project, { kind: 'blur' })).toEqual({ x: 0, y: 0, width: 0.2, height: 0.3 })
     expect(camRegionOf(makeProject(), null)).toBeNull()
+  })
+})
+
+describe('presets and the TikTok safe zones', () => {
+  const OUT = { width: 1080, height: 1920 }
+  const insideColumn = (box: { x: number; y: number; width: number; height: number }): boolean =>
+    box.x + box.width <= OUT.width - SAFE_ZONES.right && box.x >= SAFE_ZONES.left
+  const boxOf = (layer: Layer): { x: number; y: number; width: number; height: number } | null => {
+    if (layer.kind === 'rect') return layer.box
+    if (layer.kind !== 'video') return null
+    const { x, y } = layer.transform
+    if (typeof x !== 'number' || typeof y !== 'number') return null
+    return { x: x - layer.box.width / 2, y: y - layer.box.height / 2, width: layer.box.width, height: layer.box.height }
+  }
+
+  it.each(['split', 'cinema', 'focus'] as const)('%s keeps its small boxes and the hook clear of the TikTok buttons', (preset) => {
+    const next = applyPreset(makeProject(), preset, ctx())
+    const small = next.layers.flatMap((layer) => {
+      const box = boxOf(layer)
+      return box && box.width < OUT.width ? [box] : []
+    })
+    expect(small.filter((box) => !insideColumn(box))).toEqual([])
+    const { y } = next.finish.hookSlot
+    expect(y).toBeGreaterThanOrEqual(SAFE_ZONES.top)
+    expect(y).toBeLessThanOrEqual(OUT.height - SAFE_ZONES.bottom)
   })
 })

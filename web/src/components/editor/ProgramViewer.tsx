@@ -6,6 +6,7 @@ import { clockAt, formatClock, mediaOf, playbackStep, vodAtOutput, vodOf, volume
 import type { Transport } from '../../lib/editor/transport.ts'
 import { outputDuration } from '../../../../src/core/edl/evaluate.ts'
 import { Icon } from '../icons.tsx'
+import { SafeZoneOverlay } from './SafeZoneOverlay.tsx'
 import { Button, ErrorNote } from '../ui.tsx'
 
 type Props = {
@@ -36,6 +37,7 @@ export function ProgramViewer({ project, src, transport }: Props) {
   const latest = useRef(project)
   const playing = useSyncExternalStore(transport.subscribe, () => transport.rate() !== 0)
   const [error, setError] = useState<string | null>(null)
+  const [zones, setZones] = useState(true)
   const duration = outputDuration(project)
 
   /** Paints the frame under the playhead; while playing, jumps over cuts and stops at the end. */
@@ -123,13 +125,16 @@ export function ProgramViewer({ project, src, transport }: Props) {
   return (
     <figure className="space-y-3">
       <div className="grid place-items-center rounded-[6px] bg-black">
-        <canvas
-          ref={canvas}
-          width={CANVAS.width}
-          height={CANVAS.height}
-          aria-label="Anteprima del montaggio"
-          className="aspect-[9/16] h-[min(52vh,640px)] w-auto"
-        />
+        <div className="relative">
+          <canvas
+            ref={canvas}
+            width={CANVAS.width}
+            height={CANVAS.height}
+            aria-label="Anteprima del montaggio"
+            className="block aspect-[9/16] h-[min(52vh,640px)] w-auto"
+          />
+          {zones && <SafeZoneOverlay />}
+        </div>
         <video ref={video} src={src} preload="auto" playsInline className="pointer-events-none fixed size-px opacity-0" aria-hidden="true" />
       </div>
       <figcaption className="flex items-center gap-3">
@@ -147,6 +152,10 @@ export function ProgramViewer({ project, src, transport }: Props) {
           aria-label="Posizione nella clip"
           className="min-w-0 flex-1 accent-sign"
         />
+        <Button tone="quiet" size="sm" aria-pressed={zones} onClick={() => setZones((on) => !on)} title="Mostra dove TikTok copre il video">
+          <Icon name="eye" />
+          Zone
+        </Button>
         <p className="font-mono text-sm text-ink-2 tabular-nums">
           <span ref={clock}>0:00.0</span>
           <span className="text-ink-3"> / {formatClock(duration)}</span>

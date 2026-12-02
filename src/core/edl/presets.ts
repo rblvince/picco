@@ -77,7 +77,8 @@ const CINEMA_GAME_Y = 860
 const RULE_H = 6
 const CINEMA_HOOK: HookSlot = { x: OUT_W / 2, y: SAFE_ZONES.top + 190, style: 'hook' }
 const HEAT_BARS = 12
-const HEAT_LEFT = 60
+const HEAT_LEFT = SAFE_ZONES.left
+const HEAT_RIGHT = OUT_W - SAFE_ZONES.right
 const HEAT_GAP = 8
 const HEAT_BASE = 1330
 const HEAT_MAX_H = 90
@@ -89,7 +90,7 @@ const levelAt = (heat: readonly HeatLevel[], t: number): number => heat.filter((
 
 function heatBars(heat: readonly HeatLevel[], duration: number): ShapeLayer[] {
   if (heat.length === 0 || duration <= 0) return []
-  const pitch = (OUT_W - 2 * HEAT_LEFT) / HEAT_BARS
+  const pitch = (HEAT_RIGHT - HEAT_LEFT + HEAT_GAP) / HEAT_BARS
   return Array.from({ length: HEAT_BARS }, (_, i) => {
     const level = Math.min(1, Math.max(0, levelAt(heat, ((i + 0.5) * duration) / HEAT_BARS)))
     const height = Math.round(HEAT_MIN_H + level * (HEAT_MAX_H - HEAT_MIN_H))
@@ -126,7 +127,7 @@ function cinema(project: ClipProject, ctx: PresetContext): ClipProject {
 /* Focus: the cam fills the frame; at the chat peak the game pops in as a bordered picture-in-picture. */
 const PIP_W = 520
 const PIP_H = 292
-const PIP_MARGIN = 40
+const PIP_MARGIN = SAFE_ZONES.left
 const PIP_TOP = SAFE_ZONES.top + 20
 const POP_SECONDS = 0.3
 const POP_FROM_SCALE = 0.6

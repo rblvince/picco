@@ -5,6 +5,7 @@ import { parseVodId } from '../infra/twitch.ts'
 import type { CaptionWriter } from './caption-writer.ts'
 import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
+import { type LibraryFeature, libraryRouter, syncApproval } from './library-routes.ts'
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
@@ -58,6 +59,8 @@ export interface AppDeps {
   readonly captions?: CaptionWriter
   /** Present only when TikTok credentials are configured. */
   readonly tiktok?: TikTokFeature
+  /** Clip library and publishing calendar; omitted, its routes answer 503 and approval does not queue. */
+  readonly library?: LibraryFeature
 }
 
 /** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
@@ -150,7 +153,9 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   api.patch('/runs/:id/clips/:rank', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
     const { status, caption } = reviewBodySchema.parse(req.body)
-    ok(res, await updateClipEdit(root, req.params.id, rank, { ...(status && { status }), ...(caption !== undefined && { caption }) }))
+    const clip = await updateClipEdit(root, req.params.id, rank, { ...(status && { status }), ...(caption !== undefined && { caption }) })
+    if (status && deps.library) await syncApproval(deps.library, { runId: req.params.id, rank }, status)
+    ok(res, clip)
   })
 
   api.post('/runs/:id/clips/:rank/captions', async (req, res) => {
@@ -237,6 +242,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(PROJECT_ROUTES, express.json({ limit: PROJECT_BODY_LIMIT }))
   app.use(express.json({ limit: BODY_LIMIT }))
   app.use(tiktokRouter(deps.tiktok))
+  app.use(libraryRouter(deps.library))
   app.use('/api', apiRouter(deps, root))
 
   if (deps.staticDir) {

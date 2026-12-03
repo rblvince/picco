@@ -93,19 +93,18 @@ describe('project renders', () => {
 
       expect(calls.map((call) => call.cmd)).toEqual(['ffmpeg', 'whisper-cli', 'ffmpeg'])
       expect(ass).toMatch(/,Caption,.*CIAO/)
-      expect(ass).toMatch(/,Tag,.*PICCO$/m)
+      expect(ass).toMatch(/,DBlack,.*PICCO$/m)
       expect(updated.subtitles).toBe(true)
     })
 
-    it('leaves the chat meter out of the signature when the cinema preset draws its own heat strip', async () => {
+    it('keeps only the hook and the peak when the cinema preset draws its own chrome', async () => {
       const project = projectOf()
       const finish = { ...project.finish, signature: true }
 
       await renderProject(root, 'run1', 1, { ...project, finish }, deps)
-      expect(ass).toMatch(/,Meter,/)
+      expect(ass).toMatch(/LIVE {2}\d+:\d\d:\d\d$/m)
       await renderProject(root, 'run1', 1, { ...project, finish, preset: 'cinema' }, deps)
-      expect(ass).not.toMatch(/,Meter,/)
-      expect(ass).toMatch(/,Tag,.*PICCO$/m)
+      expect(ass).not.toMatch(/LIVE/)
     })
 
     it('answers 503 for karaoke without whisper and 400 for a project that does not fit the clip', async () => {

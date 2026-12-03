@@ -36,16 +36,19 @@ async function transcript(dir: string, clip: RunClip): Promise<string> {
   }
 }
 
-/** Chat messages written while the clip plays (VOD seconds). */
-async function chatDuring(dir: string, clip: RunClip): Promise<string[]> {
+/** Chat messages of the run written in [from, to] (VOD seconds); none when the run has no chat log. */
+export async function chatBetween(dir: string, from: number, to: number): Promise<string[]> {
   try {
     const log = parseTwitchDownloaderChat(JSON.parse(await readFile(join(dir, 'chat.json'), 'utf8')))
-    return log.messages.filter((m) => m.offsetSeconds >= clip.start && m.offsetSeconds <= clip.end).map((m) => m.text)
+    return log.messages.filter((m) => m.offsetSeconds >= from && m.offsetSeconds <= to).map((m) => m.text)
   } catch (error: unknown) {
     if (isMissing(error)) return []
     throw error
   }
 }
+
+/** Chat messages written while the clip plays (VOD seconds). */
+const chatDuring = (dir: string, clip: RunClip): Promise<string[]> => chatBetween(dir, clip.start, clip.end)
 
 export function createCaptionWriter({ outputRoot, generate }: CaptionWriterDeps): CaptionWriter {
   return {

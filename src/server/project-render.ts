@@ -7,6 +7,8 @@ import { access, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { shiftSpans, toOutputTime, type Span } from '../core/cuts.ts'
+import { chatCards } from '../core/chat-scene.ts'
+import { gameBoxOf } from '../core/diretta.ts'
 import { layerLines } from '../core/edl/compileAss.ts'
 import { keptSpansOf, outputDuration } from '../core/edl/evaluate.ts'
 import type { ClipProject } from '../core/edl/types.ts'
@@ -14,6 +16,7 @@ import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans, type Cue } from '../core/subtitles.ts'
 import { isPlainKind, projectArgs, projectPreviewArgs, type Layout } from '../infra/vertical.ts'
 import { transcribeClip } from '../infra/whisper.ts'
+import { chatBetween } from './caption-writer.ts'
 import { HttpError } from './errors.ts'
 import { validateProject } from './projects.ts'
 import { ensureSource, subtitleScriptPath, type RenderDeps } from './render.ts'
@@ -50,25 +53,35 @@ async function captionCues(source: string, kept: readonly Span[], clip: RunClip,
   return groupCues(wordsInSpans(words, shiftSpans(kept, -clip.sourceStart)))
 }
 
-function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, kept: readonly Span[]): Signature {
+/** Chat read after the peak for the cards: long enough for a burst, short enough to stay on the moment. */
+const CHAT_WINDOW_SECONDS = 10
+
+async function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, kept: readonly Span[], dir: string): Promise<Signature> {
+  // Cinema draws its own chrome and chat strip: it keeps only the hook and the peak.
+  const minimal = project.preset === 'cinema'
+  const chat = minimal ? [] : chatCards(await chatBetween(dir, clip.peakAt, clip.peakAt + CHAT_WINDOW_SECONDS))
   return {
     hook: hookText(clip.caption),
     peakSeconds: toOutputTime(clip.peakAt, kept),
-    // Cinema draws the chat heat as its own strip of layers, so the signature meter would repeat it.
-    heat: project.preset === 'cinema' ? [] : heatInSpans(run.buckets, run.bucketSeconds, kept),
+    heat: minimal ? [] : heatInSpans(run.buckets, run.bucketSeconds, kept),
     hookSlot: project.finish.hookSlot,
+    game: gameBoxOf(project.layers),
+    chat,
+    clockStart: kept[0]?.start ?? null,
+    loop: project.finish.loop,
+    minimal,
   }
 }
 
 /** The ASS script for karaoke, signature and editor texts; null when the project burns in nothing. */
-async function assScript(project: ClipProject, run: RunDetail, clip: RunClip, source: string, deps: RenderDeps): Promise<string | null> {
+async function assScript(project: ClipProject, run: RunDetail, clip: RunClip, source: string, deps: RenderDeps, dir: string): Promise<string | null> {
   const { finish } = project
   const layers = layerLines(project)
   if (!finish.subtitles && !finish.signature && layers.length === 0) return null
   const kept = keptSpansOf(project)
   const cues = finish.subtitles ? await captionCues(source, kept, clip, deps) : []
   const framed = finish.subtitles || finish.signature
-  const signature = finish.signature ? signatureOf(project, run, clip, kept) : undefined
+  const signature = finish.signature ? await signatureOf(project, run, clip, kept, dir) : undefined
   return buildAss(cues, { durationSeconds: framed ? outputDuration(project) : undefined, signature, layers })
 }
 
@@ -86,7 +99,7 @@ export async function renderProject(root: string, id: string, rank: number, inpu
   const tmp = join(dir, `${clip.file.replace(/\.mp4$/, '')}.render-${randomUUID().slice(0, 8)}.mp4`)
   let assPath: string | undefined
   try {
-    const script = await assScript(project, run, clip, source, deps)
+    const script = await assScript(project, run, clip, source, deps, dir)
     if (script !== null) {
       assPath = subtitleScriptPath()
       await writeFile(assPath, script)

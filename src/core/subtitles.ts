@@ -96,8 +96,12 @@ export { formatAssTime }
 const POP_SCALE = 118
 const STRONG_POP_SCALE = 135
 const POP_MS = 120
+/** The spoken word turns dark inside a slanted yellow block (a thick yellow outline) and pops. */
+const ACTIVE_INK = '120C0D'
+const BLOCK_BORDER = 14
+const BLOCK_SLANT = -0.12
 const highlight = (scale: number): string =>
-  `{\\c&H${PICCO_YELLOW_BGR}&\\fscx${scale}\\fscy${scale}\\t(0,${POP_MS},\\fscx100\\fscy100)}`
+  `{\\c&H${ACTIVE_INK}&\\3c&H${PICCO_YELLOW_BGR}&\\bord${BLOCK_BORDER}\\shad0\\fax${BLOCK_SLANT}\\fscx${scale}\\fscy${scale}\\t(0,${POP_MS},\\fscx100\\fscy100)}`
 
 /** Progress bar along the bottom edge of the 1080x1920 frame. */
 const BAR_H = 14
@@ -113,7 +117,7 @@ const HEADER = [
   '',
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-  'Style: Caption,Arial Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1',
+  'Style: Caption,Barlow Condensed Black,104,&H00FFFFFF,&H00FFFFFF,&H00120C0D,&H80000000,0,-1,0,0,100,100,1,0,1,6,4,2,60,60,470,1',
   `Style: Bar,Arial,20,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
   ...SIGNATURE_STYLES,
   ...EDL_STYLES,

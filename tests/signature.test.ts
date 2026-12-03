@@ -42,9 +42,9 @@ describe('heatLevels', () => {
 
   it('scales the chat activity of the clip against the busiest moment of the run', () => {
     expect(heatLevels(buckets, 10, 5, 20)).toEqual([
-      { at: 0, level: 0.125 },
-      { at: 5, level: 0.5 },
-      { at: 15, level: 0.25 },
+      { at: 0, level: 0.125, rate: 1 },
+      { at: 5, level: 0.5, rate: 4 },
+      { at: 15, level: 0.25, rate: 2 },
     ])
   })
 
@@ -55,55 +55,57 @@ describe('heatLevels', () => {
 
 describe('buildAss with the Picco signature', () => {
   const cues = [cue(['ciao', 1, 1.4], ['raga', 1.4, 2]), cue(['esplode', 4.1, 4.6])]
-  const signature = { hook: 'QUANDO LA CHAT ESPLODE', peakSeconds: 4, heat: [{ at: 0, level: 0.2 }, { at: 3, level: 1 }] }
+  const signature = {
+    hook: 'QUANDO LA CHAT ESPLODE',
+    peakSeconds: 4,
+    heat: [{ at: 0, level: 0.2, rate: 3 }, { at: 3, level: 1, rate: 20 }],
+    game: { x: 0, y: 653, width: 1080, height: 607 },
+    chat: [{ text: 'NOOO', count: 12 }],
+    clockStart: 3600,
+  }
+  const full = (): string[] => dialogues(buildAss(cues, { durationSeconds: 8, signature }))
 
-  it('highlights the spoken word in acid yellow', () => {
+  it('turns the spoken word dark inside a yellow block', () => {
     const ass = buildAss(cues)
-    expect(ass).toContain('\\c&H1AE0FF&')
-    expect(ass).not.toContain('A85CFF')
+    expect(ass).toContain('\\3c&H1AE0FF&')
+    expect(ass).toMatch(/^Style: Caption,Barlow Condensed Black,/m)
   })
 
-  it('adds the frame, the PICCO tag and the opening hook', () => {
-    const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature }))
-
-    expect(lines.filter((line) => line.includes(',Frame,'))).toHaveLength(4)
-    expect(lines.some((line) => line.includes(',Tag,') && line.endsWith('PICCO'))).toBe(true)
-    expect(lines.find((line) => line.includes(',Hook,'))).toMatch(/^Dialogue: 3,0:00:00\.00,0:00:02\.50,Hook,.*QUANDO LA CHAT ESPLODE$/)
+  it('draws the station bug, the chat meter, the game ticks and the lower-third hook', () => {
+    const lines = full()
+    expect(lines.some((line) => line.endsWith('PICCO'))).toBe(true)
+    expect(lines.some((line) => line.endsWith('CHAT'))).toBe(true)
+    expect(lines.some((line) => line.endsWith('DALLA LIVE'))).toBe(true)
+    expect(lines.some((line) => /^Dialogue: 21,0:00:00\.00,0:00:02\.50,DBlack,.*QUANDO LA(\\N| )CHAT ESPLODE$/.test(line))).toBe(true)
+    expect(lines.filter((line) => line.startsWith('Dialogue: 9,'))).toHaveLength(3)
   })
 
-  it('flashes at the chat peak and gives the words there a bigger pop', () => {
-    const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature }))
-
-    expect(lines.find((line) => line.includes(',Flash,'))).toMatch(/^Dialogue: 4,0:00:04\.00,0:00:04\.25,Flash,/)
+  it('fires the stinger, the flash and the chat cards at the peak, and pops the words there bigger', () => {
+    const lines = full()
+    expect(lines.some((line) => line.includes('0:00:03.45') && line.endsWith('MOMENTO PICCO'))).toBe(true)
+    expect(lines.some((line) => line.startsWith('Dialogue: 32,0:00:04.00,0:00:04.15,'))).toBe(true)
+    expect(lines.some((line) => line.endsWith('×12'))).toBe(true)
     expect(lines.find((line) => line.includes('}ESPLODE'))).toContain('\\fscx135')
     expect(lines.find((line) => line.includes('}CIAO'))).toContain('\\fscx118')
   })
 
-  it('fills the chat meter with the heat of each moment, up to the end of the clip', () => {
-    const meter = dialogues(buildAss(cues, { durationSeconds: 8, signature })).filter((line) => line.includes(',Meter,'))
-
-    expect(meter).toHaveLength(3)
-    expect(meter.at(-1)).toMatch(/^Dialogue: 2,0:00:03\.00,0:00:08\.00,Meter,/)
-  })
-
-  it('skips the flash for a peak outside the clip and never pops words without a frame', () => {
+  it('skips the peak for one outside the clip and draws nothing without a duration', () => {
     const outside = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, peakSeconds: 9 } }))
-    expect(outside.some((line) => line.includes(',Flash,'))).toBe(false)
+    expect(outside.some((line) => line.includes('MOMENTO') || line.includes('IL PICCO'))).toBe(false)
     const noDuration = dialogues(buildAss(cues, { signature }))
-    expect(noDuration.some((line) => line.includes('fscx135') || line.includes(',Frame,'))).toBe(false)
+    expect(noDuration.some((line) => line.includes('fscx135') || line.includes(',DShape,'))).toBe(false)
   })
 
   it('leaves the plain karaoke unchanged without a signature', () => {
     const lines = dialogues(buildAss(cues, { durationSeconds: 8 }))
-    expect(lines.some((line) => /,(Frame|Tag|Hook|Flash|Meter),/.test(line))).toBe(false)
+    expect(lines.some((line) => /,(DBlack|DBold|DShape),/.test(line))).toBe(false)
   })
 
-  it('centres the hook on its slot when the editor placed one, in the chosen style', () => {
-    const placed = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, hookSlot: { x: 540, y: 1200, style: 'hook' } } }))
-    expect(placed.find((line) => line.includes(',Hook,'))).toContain('{\\an5\\pos(540,1200)\\fad(0,')
-    const label = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, hookSlot: { x: 300, y: 400, style: 'label' } } }))
-    const tagLines = label.filter((line) => line.includes(',Tag,'))
-    expect(tagLines.find((line) => line.endsWith('QUANDO LA CHAT ESPLODE'))).toMatch(/^Dialogue: 3,0:00:00\.00,0:00:02\.50,Tag,.*\\an5\\pos\(300,400\)/)
+  it('keeps only the hook and the peak for a minimal signature', () => {
+    const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, minimal: true } }))
+    expect(lines.some((line) => line.endsWith('CHAT') || /\}LIVE( |$)/.test(line) || line.includes('×12'))).toBe(false)
+    expect(lines.some((line) => /QUANDO LA(\\N| )CHAT ESPLODE$/.test(line))).toBe(true)
+    expect(lines.some((line) => line.endsWith('IL PICCO'))).toBe(true)
   })
 
   it('declares the EDL text style and burns the editor layers between karaoke and signature', () => {
@@ -112,9 +114,9 @@ describe('buildAss with the Picco signature', () => {
     expect(dialogues(ass)).toContain('Dialogue: 1,0:00:00.00,0:00:08.00,Plain,,0,0,0,,{\\an5\\pos(540,960)}CIAO')
   })
 
-  it('skips the hook and the flash when they are unknown', () => {
+  it('still draws the bug when the hook and the peak are unknown', () => {
     const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature: { hook: null, peakSeconds: null, heat: [] } }))
-    expect(lines.some((line) => /,(Hook|Flash|Meter),/.test(line))).toBe(false)
-    expect(lines.filter((line) => line.includes(',Frame,'))).toHaveLength(4)
+    expect(lines.some((line) => line.endsWith('DALLA LIVE') || line.includes('IL PICCO') || line.endsWith('CHAT'))).toBe(false)
+    expect(lines.some((line) => line.endsWith('PICCO'))).toBe(true)
   })
 })

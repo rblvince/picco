@@ -1,7 +1,7 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, errorMessage, type Job, type LayoutInput, type RunSummary } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
-import { canStartJob } from '../lib/jobs.ts'
+import { canStartJob, runningJob } from '../lib/jobs.ts'
 import { layoutInput, type LayoutKind } from '../lib/labels.ts'
 import { DEFAULT_FACECAM } from '../lib/region.ts'
 import { runHref } from '../lib/route.ts'
@@ -25,6 +25,23 @@ export function Home() {
   const runs = useAsync(api.listRuns)
   const [job, setJob] = useState<Job | null>(null)
   const { reload } = runs
+
+  // After a reload the page forgets the analysis it started: ask the server for the one still running.
+  useEffect(() => {
+    let active = true
+    api.listJobs().then(
+      (jobs) => {
+        const running = runningJob(jobs)
+        if (active && running) setJob((current) => current ?? running)
+      },
+      () => {
+        // The job panel is a convenience: the server still refuses a second analysis with a clear error.
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [])
   const finishJob = useCallback(
     (finished: Job) => {
       setJob(finished)

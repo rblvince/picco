@@ -13,6 +13,14 @@ const DONE_STATUSES: ReadonlySet<string> = new Set(['SEND_TO_USER_INBOX', 'PUBLI
 
 export type PublishState = 'uploading' | 'processing' | 'inbox' | 'failed'
 
+/** Another send is starting or running: a passing condition, unlike a refusal of the clip itself. */
+export class PublisherBusyError extends HttpError {
+  constructor() {
+    super(409, 'Un altro invio a TikTok è in corso: attendi che finisca')
+    this.name = 'PublisherBusyError'
+  }
+}
+
 export interface PublishJob {
   readonly id: string
   readonly runId: string
@@ -36,6 +44,8 @@ export interface PublisherDeps {
   readonly maxPolls?: number
   readonly openVideo?: (path: string) => Promise<VideoSource>
   readonly logError?: (error: unknown) => void
+  /** Called once per job when it reaches the inbox or fails; the library records the outcome. */
+  readonly onSettled?: (job: PublishJob) => void
 }
 
 export interface Publisher {
@@ -87,6 +97,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
   const maxPolls = deps.maxPolls ?? DEFAULT_MAX_POLLS
   const openVideo = deps.openVideo ?? fileVideoSource
   const logError = deps.logError ?? (() => {})
+  const onSettled = deps.onSettled ?? (() => {})
   const jobs = new Map<string, PublishJob>()
   /** Set synchronously so two concurrent starts cannot both pass the busy check. */
   let starting = false
@@ -96,7 +107,16 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     const current = jobs.get(id)
     if (current) jobs.set(id, { ...current, ...patch })
   }
-  const finish = (id: string, patch: Partial<PublishJob>): void => update(id, { ...patch, finishedAt: timestamp() })
+  const finish = (id: string, patch: Partial<PublishJob>): void => {
+    update(id, { ...patch, finishedAt: timestamp() })
+    const job = jobs.get(id)
+    if (!job) return
+    try {
+      onSettled(job)
+    } catch (error: unknown) {
+      logError(error)
+    }
+  }
 
   const waitForInbox = async (id: string, publishId: string): Promise<void> => {
     for (let poll = 0; poll < maxPolls; poll += 1) {
@@ -130,7 +150,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
   return {
     async start(runId, rank) {
       const busy = [...jobs.values()].some((job) => job.state === 'uploading' || job.state === 'processing')
-      if (starting || busy) throw new HttpError(409, 'Un altro invio a TikTok è in corso: attendi che finisca')
+      if (starting || busy) throw new PublisherBusyError()
       starting = true
       try {
         return await createJob(runId, rank)

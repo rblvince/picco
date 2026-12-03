@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { buildCaption, MAX_CAPTION_LENGTH } from '../../../src/core/caption.ts'
 import { api, errorMessage, mediaUrl, type PublishJob, type RunClip } from '../lib/api.ts'
-import { PUBLISH_LABELS, downloadName, isPublishActive } from '../lib/publish.ts'
+import { downloadName } from '../lib/publish.ts'
 import { Icon } from './icons.tsx'
 import { Button, ErrorNote, buttonClass } from './ui.tsx'
 
@@ -12,15 +12,17 @@ interface PublishBoxProps {
   readonly streamer: string | null
   readonly clip: RunClip
   readonly onChange: (clip: RunClip) => void
-  /** Owned and polled by the run page, so a send in progress survives switching clips. */
+  /** Owned and polled by the run page; only the state of an old API draft is still shown. */
   readonly job: PublishJob | null
-  readonly onJobChange: (job: PublishJob) => void
 }
 
 type Pending = 'save' | 'send' | 'suggest' | null
 
-/** Edits the caption (by hand or with the AI) and sends an approved, subtitled clip to the TikTok inbox as a draft. */
-export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }: PublishBoxProps) {
+/**
+ * Edits the caption (by hand or with the AI). An approved, subtitled clip is already saved in
+ * output/da-pubblicare with this caption: Jarvis posts it from the browser at its calendar slot.
+ */
+export function PublishBox({ runId, streamer, clip, onChange }: PublishBoxProps) {
   const defaultCaption = buildCaption({ streamer })
   const savedCaption = clip.caption ?? defaultCaption
   const [draft, setDraft] = useState(savedCaption)
@@ -34,10 +36,10 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const counterId = useId()
   const manualId = useId()
 
-  const active = job !== null && isPublishActive(job.state)
   const dirty = draft.trim() !== savedCaption.trim()
   const isDefault = draft.trim() === defaultCaption.trim()
-  const canSend = clip.subtitles && pending === null && !active && draft.trim() !== ''
+  const ready = clip.subtitles && clip.status === 'approved'
+  const canSend = ready && pending === null && draft.trim() !== ''
 
   useEffect(() => {
     mounted.current = true
@@ -85,8 +87,8 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
   const send = () =>
     run('send', async () => {
       if (dirty) await saveCaption()
-      const started = await api.publish(runId, clip.rank)
-      onJobChange(started)
+      await api.sendNow(runId, clip.rank)
+      if (mounted.current) showFlash('Pronta: Jarvis la può postare subito')
     })
 
   const suggest = () =>
@@ -182,7 +184,7 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
             Pubblica a mano
           </h3>
           <p className="text-xs text-ink-2">
-            Finché TikTok non approva Picco, le bozze inviate possono non aprirsi. Scarichi il video, lo passi al telefono (per esempio con AirDrop), lo carichi dall’app TikTok e incolli la didascalia.
+            Se preferisce postarla lei: scarichi il video, lo passi al telefono (per esempio con AirDrop), lo carichi dall’app TikTok e incolli la didascalia.
           </p>
           <div className="flex flex-wrap gap-1.5">
             <a href={mediaUrl(runId, clip.file, clip.version)} download={downloadName(streamer, clip.rank)} className={buttonClass('neutral', 'sm')}>
@@ -197,21 +199,26 @@ export function PublishBox({ runId, streamer, clip, onChange, job, onJobChange }
         </section>
       )}
 
-      <div className="space-y-2 border-t border-line pt-4">
-        <Button tone={job?.state === 'inbox' ? 'neutral' : 'sign'} size="lg" className="w-full justify-between" disabled={!canSend} onClick={send}>
-          {pending === 'send' ? 'Invio…' : job?.state === 'inbox' ? 'Invia di nuovo' : 'Invia come bozza a TikTok'}
-          <Icon name="send" className="size-5" />
-        </Button>
-        <span aria-live="polite" className={`block ${job?.state === 'failed' ? 'text-stop' : job?.state === 'inbox' ? 'text-go' : 'text-ink-2'}`}>
-          {job ? PUBLISH_LABELS[job.state] : ''}
-        </span>
-      </div>
+      {ready && (
+        <section className="space-y-2 rounded-[4px] border border-sign/40 bg-sign-dim/40 p-3">
+          <p className="flex items-center gap-1.5 font-semibold text-sign">
+            <Icon name="check" className="size-4" />
+            Salvata in «da-pubblicare» per Jarvis
+          </p>
+          <p className="text-xs text-ink-2">
+            Video e didascalia sono pronti: ogni modifica salvata qui li aggiorna. All’ora del calendario la clip diventa «Da postare» in Libreria e Jarvis la pubblica su TikTok dal browser, dopo la sua conferma.
+          </p>
+          <Button tone="sign" size="lg" className="w-full justify-between" disabled={!canSend} onClick={send}>
+            {pending === 'send' ? 'Attendi…' : 'Da postare subito, senza aspettare il calendario'}
+            <Icon name="send" className="size-5" />
+          </Button>
+        </section>
+      )}
       {!clip.subtitles && (
         <p className="rounded-[4px] bg-sign-dim px-3 py-2 text-sm text-sign">
           Per TikTok servono i sottotitoli: torni al passo «Monta», lasci attivi i sottotitoli e salvi il render.
         </p>
       )}
-      {job?.error && <ErrorNote>{job.error}</ErrorNote>}
       {error && <ErrorNote>{error}</ErrorNote>}
     </div>
   )

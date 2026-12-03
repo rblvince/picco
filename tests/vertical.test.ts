@@ -63,7 +63,7 @@ describe('projectArgs: punch-in at the chat peak', () => {
   it('zooms in quickly at the peak second, before the burned script', () => {
     const filter = graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4', { subtitlesPath: '/tmp/c.ass', peakSeconds: 4.5 }))
 
-    expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.08\*min\(1,max\(0,\(in\/30-4\.500\)/)
+    expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.1\*min\(1,max\(0,\(in\/30-4\.500\)/)
     expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('ass='))
     expect(filter.endsWith(',format=yuv420p[v]')).toBe(true)
   })
@@ -156,7 +156,7 @@ describe('projectArgs', () => {
     const filter = graph[graph.indexOf('-filter_complex') + 1] ?? ''
     expect(filter).toContain('zoompan=')
     expect(filter).toContain('xfade=transition=fade')
-    expect(filter.endsWith("ass=filename='/tmp/x.ass',format=yuv420p[v]")).toBe(true)
+    expect(filter).toMatch(/ass=filename='\/tmp\/x\.ass':fontsdir='[^']+\/assets\/fonts',format=yuv420p\[v\]$/)
     expect(projectArgs('in.mp4', project, 'out.mp4', { peakSeconds: 4 }).join(' ')).not.toContain('zoompan')
   })
 

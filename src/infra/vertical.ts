@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { FRAME_H, FRAME_W } from '../core/ass.ts'
 import { shiftSpans, type Span } from '../core/cuts.ts'
 import { compileVideo } from '../core/edl/compile.ts'
@@ -65,13 +66,18 @@ const SAFE_SUBTITLE_PATH = /^[\w./ -]+$/
 
 export const isSafeSubtitlePath = (path: string): boolean => SAFE_SUBTITLE_PATH.test(path)
 
+/** The brand fonts the signature and captions use, vendored with the app. */
+const FONTS_DIR = fileURLToPath(new URL('../../assets/fonts', import.meta.url))
+
 function subtitleFilter(path: string): string {
   if (!isSafeSubtitlePath(path)) throw new Error(`Unsafe subtitle path "${path}": use letters, digits, / . _ - only`)
-  return `ass=filename='${path}'`
+  // An install path ffmpeg cannot carry falls back to the system fonts rather than failing the render.
+  const fonts = isSafeSubtitlePath(FONTS_DIR) ? `:fontsdir='${FONTS_DIR}'` : ''
+  return `ass=filename='${path}'${fonts}`
 }
 
-/** Punch-in at the chat peak: +8% in 0.12 s, held for half a second, eased back out over 0.5 s. */
-const PUNCH_ZOOM = 0.08
+/** Punch-in at the chat peak: +10% in 0.12 s, held for half a second, eased back out over 0.5 s. */
+const PUNCH_ZOOM = 0.1
 const PUNCH_IN_SECONDS = 0.12
 const PUNCH_HOLD_SECONDS = 0.5
 const PUNCH_OUT_SECONDS = 0.5

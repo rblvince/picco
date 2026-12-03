@@ -24,7 +24,7 @@ describe('publisher', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  function setup(responses: Response[], options: { accessToken?: () => Promise<string>; maxPolls?: number } = {}) {
+  function setup(responses: Response[], options: { accessToken?: () => Promise<string>; maxPolls?: number; onSettled?: (job: PublishJob) => void } = {}) {
     const fetch = fakeFetch(...responses)
     const sleep = vi.fn(async () => {})
     const publisher = createPublisher({
@@ -35,6 +35,7 @@ describe('publisher', () => {
       pollIntervalMs: 5000,
       maxPolls: options.maxPolls ?? 5,
       logError: () => {},
+      ...(options.onSettled && { onSettled: options.onSettled }),
     })
     return { publisher, fetch, sleep }
   }
@@ -90,6 +91,24 @@ describe('publisher', () => {
       publishId: null,
       error: expect.stringMatching(/troppe bozze in attesa.*spam_risk_too_many_pending_share/s),
     })
+  })
+
+  it('reports every finished send, success or failure, to the caller', async () => {
+    const onSettled = vi.fn()
+    const { publisher } = setup(
+      [initOk(), new Response(null, { status: 201 }), status('SEND_TO_USER_INBOX')],
+      { onSettled },
+    )
+    const job = await publisher.start('run1', 1)
+    await settled(publisher, job.id)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(expect.objectContaining({ id: job.id, state: 'inbox', publishId: 'v_inbox_1' }))
+
+    const failing = vi.fn()
+    const refused = setup([json({ data: {}, error: { code: 'access_token_invalid', message: 'x' } }, 401)], { onSettled: failing })
+    const second = await refused.publisher.start('run1', 1)
+    await settled(refused.publisher, second.id)
+    expect(failing).toHaveBeenCalledWith(expect.objectContaining({ state: 'failed', error: expect.stringMatching(/ricollega/) }))
   })
 
   it('only sends approved clips that exist', async () => {

@@ -1,11 +1,26 @@
-import { dialogue, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, rect, sanitizeAssText } from './ass.ts'
+import { sanitizeAssText } from './ass.ts'
+import { feedLines, type FeedWindow } from './chat-feed.ts'
+import type { ChatCard, ChatFeed } from './chat-scene.ts'
+import {
+  bugLines,
+  cardLines,
+  DIRETTA_STYLES,
+  gameFrameLines,
+  LOOP_SECONDS,
+  meterLines,
+  peakLines,
+  peakWindow,
+  titleLines,
+  TITLE_SECONDS,
+  type GameBox,
+} from './diretta.ts'
 import { spanOffsets, type Span } from './cuts.ts'
 import type { HookSlot } from './edl/types.ts'
 import type { Bucket } from './types.ts'
 
 /**
  * The Picco signature: what makes a clip recognisable as Picco's on TikTok, drawn as ASS on top of the
- * karaoke. A yellow frame and tag, an opening hook, a flash at the chat peak and a chat heat meter.
+ * karaoke in the «Diretta» look (see diretta.ts).
  */
 
 export interface HeatLevel {
@@ -13,6 +28,8 @@ export interface HeatLevel {
   readonly at: number
   /** Chat activity against the busiest moment of the run, 0..1. */
   readonly level: number
+  /** Chat messages per second in that stretch. */
+  readonly rate?: number
 }
 
 export interface Signature {
@@ -23,12 +40,27 @@ export interface Signature {
   readonly heat: readonly HeatLevel[]
   /** Where the editor placed the hook (centre, output pixels) and its look; absent keeps the default top slot. */
   readonly hookSlot?: HookSlot
+  /** The game picture, marked with corner ticks; absent or null when it fills the frame. */
+  readonly game?: GameBox | null
+  /** Chat cards shown after the peak. */
+  readonly chat?: readonly ChatCard[]
+  /** The live chat for the whole clip, with its most repeated reaction pinned. */
+  readonly feed?: ChatFeed
+  /** Stream time (VOD seconds) at the first frame, for the LIVE clock; absent hides the clock. */
+  readonly clockStart?: number | null
+  /** The clip loops: the hook comes back over the seam. */
+  readonly loop?: boolean
+  /** Only the hook and the peak, for presets that draw their own chrome. */
+  readonly minimal?: boolean
 }
+
+/** Styles the signature needs, added to the karaoke script. */
+export const SIGNATURE_STYLES = DIRETTA_STYLES
 
 const HOOK_MAX_CHARS = 32
 const HASHTAG_OR_MENTION = /[#@]\S+/g
 const LINK = /\S+\.(?:tv|com|it|net|org|gg|ly)\S*/gi
-/** Arial Black has no emoji: anything but letters, digits and plain punctuation would render as boxes. */
+/** The brand font has no emoji: anything but letters, digits and plain punctuation would render as boxes. */
 const NOT_PLAIN = /[^\p{L}\p{N}\s()!?.,'’:-]/gu
 
 /** A short opening title from the first line of the TikTok caption, or null when nothing readable is left. */
@@ -52,80 +84,34 @@ export function heatLevels(buckets: readonly Pick<Bucket, 'start' | 'messages'>[
   const end = start + duration
   return buckets
     .filter((bucket) => bucket.start + bucketSeconds > start && bucket.start < end)
-    .map((bucket) => ({ at: Math.max(0, bucket.start - start), level: bucket.messages / busiest }))
+    .map((bucket) => ({ at: Math.max(0, bucket.start - start), level: bucket.messages / busiest, rate: bucket.messages / bucketSeconds }))
 }
 
-const YELLOW = `&H${PICCO_YELLOW_BGR}&`
-const BORDER = 10
-const HOOK_SECONDS = 2.5
-const HOOK_FADE_MS = 200
-const FLASH_SECONDS = 0.25
-const FLASH_MS = Math.round(FLASH_SECONDS * 1000)
-/** The meter sits on the left: the right edge is covered by the TikTok like/comment/share column. */
-const METER = { x: 40, top: 640, width: 26, height: 460 }
-const METER_EASE_MS = 300
-const METER_BOTTOM = METER.top + METER.height
-
-/** Styles the signature needs, added to the karaoke script. */
-export const SIGNATURE_STYLES = [
-  `Style: Frame,Arial,20,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
-  `Style: Tag,Arial Black,40,&H00000000,&H00000000,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},-1,0,0,0,100,100,2,0,3,14,0,7,64,0,220,1`,
-  'Style: Hook,Arial Black,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H30000000,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,330,1',
-  'Style: Flash,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1',
-  `Style: Meter,Arial,20,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
-]
-
-const shape = (x: number, y: number, width: number, height: number, extra = ''): string =>
-  `{\\an7\\pos(${x},${y})\\bord0\\shad0${extra}\\p1}${rect(width, height)}`
-
-function frameLines(duration: number): string[] {
-  const edges: Array<[number, number, number, number]> = [
-    [0, 0, FRAME_W, BORDER],
-    [0, FRAME_H - BORDER, FRAME_W, BORDER],
-    [0, 0, BORDER, FRAME_H],
-    [FRAME_W - BORDER, 0, BORDER, FRAME_H],
-  ]
-  return [
-    ...edges.map(([x, y, w, h]) => dialogue(5, 0, duration, 'Frame', shape(x, y, w, h))),
-    dialogue(5, 0, duration, 'Tag', 'PICCO'),
-  ]
+/** The feed waits for the opening title, leaves the loop seam to it and steps aside for the peak. */
+function feedWindow(signature: Signature, duration: number, peak: number | null): FeedWindow {
+  const titled = signature.hook !== null
+  const seam = duration - LOOP_SECONDS
+  return {
+    start: titled ? Math.min(TITLE_SECONDS, duration) : 0,
+    end: titled && signature.loop && seam > TITLE_SECONDS ? seam : duration,
+    pause: peak !== null ? peakWindow(peak, duration) : null,
+    game: signature.game ?? null,
+  }
 }
 
-const SLOT_STYLES = { hook: 'Hook', label: 'Tag' } as const
-
-function hookLine(hook: string, slot: HookSlot | undefined): string {
-  const place = slot ? `\\an5\\pos(${Math.round(slot.x)},${Math.round(slot.y)})` : ''
-  return dialogue(3, 0, HOOK_SECONDS, SLOT_STYLES[slot?.style ?? 'hook'], `{${place}\\fad(0,${HOOK_FADE_MS})}${sanitizeAssText(hook)}`)
-}
-
-const flashLine = (peak: number): string =>
-  dialogue(4, peak, peak + FLASH_SECONDS, 'Flash', shape(0, 0, FRAME_W, FRAME_H, `\\alpha&H40&\\t(0,${FLASH_MS},\\alpha&HFF&)`))
-
-const meterClip = (level: number): string => {
-  const top = Math.round(METER_BOTTOM - Math.min(1, Math.max(0, level)) * METER.height)
-  return `\\clip(${METER.x},${top},${METER.x + METER.width},${METER_BOTTOM})`
-}
-
-function meterLines(heat: readonly HeatLevel[], duration: number): string[] {
-  if (heat.length === 0) return []
-  const track = dialogue(2, 0, duration, 'Meter', shape(METER.x, METER.top, METER.width, METER.height, '\\c&H000000&\\alpha&H60&'))
-  const fills = heat.map((step, index) => {
-    const end = heat[index + 1]?.at ?? duration
-    const from = meterClip(heat[index - 1]?.level ?? 0)
-    const ease = `${from}\\t(0,${METER_EASE_MS},${meterClip(step.level)})`
-    return dialogue(2, step.at, end, 'Meter', shape(METER.x, METER.top, METER.width, METER.height, `\\c${YELLOW}${ease}`))
-  })
-  return [track, ...fills]
-}
-
-/** Every signature line for a clip of the given length. */
+/** Every Diretta line for a clip of the given length; a minimal signature keeps only the hook and the peak. */
 export function signatureLines(signature: Signature, duration: number): string[] {
-  const peak = signature.peakSeconds
+  const peak = signature.peakSeconds !== null && signature.peakSeconds >= 0 && signature.peakSeconds < duration ? signature.peakSeconds : null
+  const full = !signature.minimal
+  const game = signature.game ?? null
   return [
-    ...frameLines(duration),
-    ...(signature.hook ? [hookLine(signature.hook, signature.hookSlot)] : []),
-    ...(peak !== null && peak >= 0 && peak < duration ? [flashLine(peak)] : []),
-    ...meterLines(signature.heat, duration),
+    ...(full ? bugLines(duration, signature.clockStart ?? null) : []),
+    ...(full ? meterLines(signature.heat, duration, peak) : []),
+    ...(full && game ? gameFrameLines(game, duration) : []),
+    ...(signature.hook ? titleLines(signature.hook, signature.hookSlot, duration, signature.loop ?? false) : []),
+    ...(peak !== null ? peakLines(peak, game) : []),
+    ...(full && signature.feed ? feedLines(signature.feed, feedWindow(signature, duration, peak)) : []),
+    ...(full && peak !== null && signature.chat ? cardLines(signature.chat, peak, duration, game) : []),
   ]
 }
 

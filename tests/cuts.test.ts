@@ -88,8 +88,8 @@ describe('heatInSpans', () => {
 
   it('stitches the chat heat of the kept parts on the edited timeline', () => {
     expect(heatInSpans(buckets, 10, [{ start: 5, end: 8 }, { start: 22, end: 30 }])).toEqual([
-      { at: 0, level: 0.125 },
-      { at: 3, level: 1 },
+      { at: 0, level: 0.125, rate: 1 },
+      { at: 3, level: 1, rate: 8 },
     ])
   })
 })

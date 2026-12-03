@@ -1,10 +1,13 @@
 import type { ClipProject } from '../../../src/core/edl/types.ts'
+import type { Schedule } from '../../../src/core/calendar.ts'
+import type { LibraryEntry } from '../../../src/core/library.ts'
 import type { Job } from '../../../src/server/jobs.ts'
+import type { LibraryView, QueuedClip } from '../../../src/server/library-routes.ts'
 import type { PublishJob } from '../../../src/server/publisher.ts'
 import type { RunClip, RunDetail, RunSummary } from '../../../src/server/runs.ts'
 import type { Region } from './region.ts'
 
-export type { ClipProject, Job, PublishJob, RunClip, RunDetail, RunSummary }
+export type { ClipProject, Job, LibraryEntry, LibraryView, PublishJob, QueuedClip, RunClip, RunDetail, RunSummary, Schedule }
 
 /** A refused request, with its HTTP status (409 on a project means it changed in another tab). */
 export class ApiError extends Error {
@@ -55,6 +58,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 }
 
 const run = (id: string): string => `/runs/${encodeURIComponent(id)}`
+const entry = (runId: string, rank: number): string => `/library/${encodeURIComponent(runId)}/${rank}`
 
 /** Playback proxy of a clip's horizontal source (spec §6.1), served with Range support. */
 export const proxyUrl = (id: string, rank: number): string => `/api${run(id)}/clips/${rank}/proxy`
@@ -96,6 +100,14 @@ export const api = {
   publish: (id: string, rank: number) => request<PublishJob>(`${run(id)}/clips/${rank}/publish`, 'POST', {}),
   getPublish: (id: string) => request<PublishJob>(`/publish/${encodeURIComponent(id)}`),
   listPublish: () => request<PublishJob[]>('/publish'),
+  getLibrary: () => request<LibraryView>('/library'),
+  moveInQueue: (runId: string, rank: number, position: number) =>
+    request<LibraryEntry>(entry(runId, rank), 'PATCH', { position }),
+  requeue: (runId: string, rank: number) => request<LibraryEntry>(entry(runId, rank), 'PATCH', { state: 'queued' }),
+  markPublished: (runId: string, rank: number) => request<LibraryEntry>(entry(runId, rank), 'PATCH', { published: true }),
+  sendNow: (runId: string, rank: number) => request<LibraryEntry>(`${entry(runId, rank)}/send`, 'POST', {}),
+  getSchedule: () => request<Schedule>('/schedule'),
+  saveSchedule: (schedule: Schedule) => request<Schedule>('/schedule', 'PUT', schedule),
 }
 
 export const mediaUrl = (runId: string, file: string, version: number): string =>

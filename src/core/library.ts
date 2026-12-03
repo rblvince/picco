@@ -3,7 +3,8 @@
  * Pure and immutable: every operation returns a new list.
  */
 
-export type EntryState = 'queued' | 'sending' | 'inbox' | 'published' | 'failed'
+/** `due`: the slot came and the clip waits in `output/da-pubblicare/` for Jarvis to post it from the browser. */
+export type EntryState = 'queued' | 'sending' | 'inbox' | 'due' | 'published' | 'failed'
 
 export interface ClipKey {
   readonly runId: string

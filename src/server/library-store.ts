@@ -49,7 +49,7 @@ const isoDate = z.string().refine((value) => !Number.isNaN(Date.parse(value)), '
 const entrySchema = z.object({
   runId: z.string().min(1),
   rank: z.number().int().positive(),
-  state: z.enum(['queued', 'sending', 'inbox', 'published', 'failed']),
+  state: z.enum(['queued', 'sending', 'inbox', 'due', 'published', 'failed']),
   position: z.number().int().min(0),
   caption: z.string().nullable(),
   approvedAt: isoDate,

@@ -10,6 +10,7 @@ import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
 import type { LibraryFeature } from './library-routes.ts'
 import { fileLibraryStore, fileScheduleStore } from './library-store.ts'
+import { createOutbox } from './outbox.ts'
 import { previewProject, renderProject } from './project-render.ts'
 import { openProject, saveProject } from './projects.ts'
 import { createProxies } from './proxy.ts'
@@ -117,17 +118,20 @@ const isReady = clipReady(outputRoot)
 const now = (): Date => new Date()
 const reportDamaged = (setAside: string): void => logError(new Error(`Damaged library file set aside: ${setAside}`))
 const libraryStores = { store: fileLibraryStore(libraryDir, reportDamaged), schedule: fileScheduleStore(libraryDir, reportDamaged) }
+// TikTok only accepts posts from the browser for this account: due clips go to output/da-pubblicare for Jarvis.
+const outbox = createOutbox(outputRoot, now)
 const scheduler = createScheduler({
   library: libraryStores.store,
   schedule: libraryStores.schedule,
   publisher: tiktok?.publisher ?? offlinePublisher,
   isReady,
   now,
+  handoff: async (key) => (await outbox.sync(key))?.caption ?? null,
 })
 settleSend = (job) => {
   scheduler.settle(job).catch(logError)
 }
-const library: LibraryFeature = { ...libraryStores, scheduler, isReady, now }
+const library: LibraryFeature = { ...libraryStores, scheduler, isReady, now, outbox }
 
 const app = createApp({
   outputRoot,
@@ -150,6 +154,9 @@ const app = createApp({
 
 // A failed recovery must not keep the server down: the interrupted sends simply stay "sending".
 await scheduler.recover().catch(logError)
+// Clips that passed «Monta» before the outbox existed (or while the server was down) get their export now.
+const waiting = (await libraryStores.store.load().catch(() => ({ entries: [] }))).entries.filter((e) => e.state === 'queued' || e.state === 'due')
+for (const entry of waiting) await outbox.sync(entry).catch(logError)
 runScheduler(scheduler, SCHEDULER_TICK_MS, logError)
 
 app.listen(listenPort, HOST, () => {

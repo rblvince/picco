@@ -22,6 +22,7 @@ import {
 import { ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
 import { MAX_SLOTS_PER_DAY, parseSchedule, type Library, type LibraryStore, type ScheduleStore } from './library-store.ts'
+import type { Outbox } from './outbox.ts'
 import type { Scheduler } from './scheduler.ts'
 import { rankSchema } from './schemas.ts'
 
@@ -35,6 +36,8 @@ export interface LibraryFeature {
   readonly scheduler: Scheduler
   readonly isReady: (key: ClipKey) => Promise<boolean>
   readonly now: () => Date
+  /** The `da-pubblicare` folder Jarvis posts from; absent, nothing is exported. */
+  readonly outbox?: Outbox
 }
 
 const changeSchema = z.union([
@@ -81,7 +84,9 @@ function applyChange(lib: Library, key: ClipKey, change: Change, now: Date): Lib
     if (entry.state !== 'failed') throw new HttpError(409, 'Solo un invio fallito si può rimettere in coda')
     return { ...lib, entries: requeue(lib.entries, key) }
   }
-  if (entry.state !== 'inbox') throw new HttpError(409, 'Solo una bozza già nella inbox TikTok si può segnare come pubblicata')
+  if (entry.state !== 'inbox' && entry.state !== 'due') {
+    throw new HttpError(409, 'Solo una clip già inviata o da postare si può segnare come pubblicata')
+  }
   return { ...lib, entries: updateEntry(lib.entries, key, { state: 'published', publishedAt: now.toISOString() }) }
 }
 
@@ -125,6 +130,7 @@ export function libraryRouter(feature: LibraryFeature | undefined): express.Rout
     const key = clipKey(req.params)
     const change = changeSchema.parse(req.body)
     const saved = await lib.store.update((current) => applyChange(current, key, change, lib.now()))
+    if ('published' in change && lib.outbox) await lib.outbox.posted(key)
     ok(res, saved.entries.find((e) => sameClip(e, key)))
   })
 

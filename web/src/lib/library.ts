@@ -26,6 +26,7 @@ export const ENTRY_STATE_LABELS: Record<EntryState, string> = {
   queued: 'In coda',
   sending: 'Invio in corso',
   inbox: 'Bozza su TikTok',
+  due: 'Da postare · Jarvis',
   published: 'Pubblicata',
   failed: 'Invio fallito',
 }

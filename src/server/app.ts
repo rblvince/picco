@@ -141,6 +141,15 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   const api = express.Router()
   /** Clips with a render in flight: a second one would redo minutes of work and race on the output file. */
   const rendering = new Set<string>()
+
+  /** Keeps `da-pubblicare` in step with the clip; a failed export is logged, never fails the edit itself. */
+  const refreshOutbox = async (runId: string, rank: number): Promise<void> => {
+    try {
+      await deps.library?.outbox?.sync({ runId, rank })
+    } catch (error: unknown) {
+      deps.logError?.(error)
+    }
+  }
   let previewsRunning = 0
 
   api.get('/runs', async (_req, res) => ok(res, await listRuns(root)))
@@ -155,6 +164,7 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     const { status, caption } = reviewBodySchema.parse(req.body)
     const clip = await updateClipEdit(root, req.params.id, rank, { ...(status && { status }), ...(caption !== undefined && { caption }) })
     if (status && deps.library) await syncApproval(deps.library, { runId: req.params.id, rank }, status)
+    if (status || caption !== undefined) await refreshOutbox(req.params.id, rank)
     ok(res, clip)
   })
 
@@ -191,7 +201,9 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     if (rendering.has(key)) throw new HttpError(409, `A render is already running for clip ${rank}`)
     rendering.add(key)
     try {
-      ok(res, await task())
+      const result = await task()
+      await refreshOutbox(req.params.id, rank)
+      ok(res, result)
     } finally {
       rendering.delete(key)
     }

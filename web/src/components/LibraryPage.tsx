@@ -88,7 +88,9 @@ export function LibraryPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Libreria</h1>
         <p className="text-sm text-ink-3">
-          Bozze inviate nelle ultime 24 ore: <span className="font-mono text-ink tabular-nums">{view.sentLast24h}/{view.dailyLimit}</span>
+          Da postare per Jarvis:{' '}
+          <span className="font-mono text-sign tabular-nums">{view.archive.filter((e) => e.state === 'due').length}</span>
+          {' · '}Uscite nelle ultime 24 ore: <span className="font-mono text-ink tabular-nums">{view.sentLast24h}/{view.dailyLimit}</span>
         </p>
       </header>
       {loadError && <ErrorNote>{loadError}</ErrorNote>}
@@ -185,9 +187,9 @@ function QueueRow({ entry, label, paused, busy, onUp, onDown, onSend }: QueueRow
         <Button size="sm" tone="quiet" aria-label={`Sposta giù la clip ${entry.rank}`} disabled={!onDown} onClick={onDown ?? undefined}>
           ↓
         </Button>
-        <Button size="sm" disabled={!entry.ready} aria-busy={busy} onClick={onSend} title="Invia subito la bozza alla inbox TikTok">
+        <Button size="sm" disabled={!entry.ready} aria-busy={busy} onClick={onSend} title="Mettila subito in da-pubblicare, pronta per Jarvis">
           <Icon name="send" />
-          {busy ? 'Invio…' : 'Invia ora'}
+          {busy ? 'Attendi…' : 'Pronta ora'}
         </Button>
       </div>
     </li>
@@ -205,6 +207,7 @@ const STATE_TONES: Record<LibraryEntry['state'], string> = {
   queued: 'bg-hall-3 text-ink-2',
   sending: 'bg-sign-dim text-sign',
   inbox: 'bg-sign-dim text-sign',
+  due: 'bg-sign text-hall',
   published: 'bg-go-dim text-go',
   failed: 'bg-stop-dim text-stop',
 }
@@ -227,8 +230,8 @@ function ArchiveRow({ entry, busy, onRequeue, onPublished }: ArchiveRowProps) {
           {busy ? 'Attendi…' : 'Rimetti in coda'}
         </Button>
       )}
-      {entry.state === 'inbox' && (
-        <Button size="sm" tone="go" aria-busy={busy} onClick={onPublished} title="Dopo averla pubblicata dall'app TikTok">
+      {(entry.state === 'inbox' || entry.state === 'due') && (
+        <Button size="sm" tone="go" aria-busy={busy} onClick={onPublished} title="Dopo averla pubblicata su TikTok">
           <Icon name="check" />
           {busy ? 'Attendi…' : 'Segna pubblicata'}
         </Button>

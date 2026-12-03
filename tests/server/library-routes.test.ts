@@ -101,6 +101,26 @@ describe('library routes', () => {
     expect(res.body.data).toMatchObject({ state: 'published', publishedAt: NOW.toISOString() })
   })
 
+  it('marks a clip posted by Jarvis as published and moves it out of da-pubblicare', async () => {
+    const posted = vi.fn(async () => {})
+    feature = { ...feature, outbox: { sync: vi.fn(async () => null), posted } }
+    await queueClips(1)
+    await setState(1, { state: 'due', sentAt: NOW.toISOString() })
+    const res = await request(app()).patch('/api/library/run1/1').send({ published: true }).expect(200)
+    expect(res.body.data).toMatchObject({ state: 'published' })
+    expect(posted).toHaveBeenCalledWith({ runId: 'run1', rank: 1 })
+  })
+
+  it('refreshes the export when a clip is rendered, approved or given a new caption', async () => {
+    const sync = vi.fn(async () => null)
+    feature = { ...feature, outbox: { sync, posted: vi.fn(async () => {}) } }
+    await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'approved' }).expect(200)
+    await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'nuova' }).expect(200)
+    await request(app()).post('/api/runs/run1/clips/1/render').send({ layout: { kind: 'blur' }, start: 0, end: 10, subtitles: true }).expect(200)
+    expect(sync).toHaveBeenCalledTimes(3)
+    expect(sync).toHaveBeenLastCalledWith({ runId: 'run1', rank: 1 })
+  })
+
   it('refuses a change that does not fit the clip state', async () => {
     await queueClips(1)
     await request(app()).patch('/api/library/run1/1').send({ published: true }).expect(409)

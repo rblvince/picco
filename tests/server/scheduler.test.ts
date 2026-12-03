@@ -75,7 +75,7 @@ describe('scheduler', () => {
     }))
   }
 
-  function setup(options: { ready?: (key: ClipKey) => boolean; fail?: Error } = {}) {
+  function setup(options: { ready?: (key: ClipKey) => boolean; fail?: Error; handoff?: (key: ClipKey) => Promise<string | null> } = {}) {
     const fake = fakePublisher(options.fail)
     const scheduler = createScheduler({
       library,
@@ -83,6 +83,7 @@ describe('scheduler', () => {
       publisher: fake.publisher,
       isReady: async (key) => options.ready?.(key) ?? true,
       now: () => now,
+      ...(options.handoff && { handoff: options.handoff }),
     })
     return { scheduler, ...fake }
   }
@@ -108,6 +109,26 @@ describe('scheduler', () => {
     expect(started).toEqual([{ runId: 'r1', rank: 1 }])
     expect(await entry(1)).toMatchObject({ state: 'sending', sentAt: now.toISOString(), caption: 'caption 1' })
     expect(await entry(2)).toMatchObject({ state: 'queued' })
+  })
+
+  it('in handoff mode, marks the clip due for Jarvis instead of calling TikTok', async () => {
+    await queueClips(1, 2)
+    const { scheduler, started } = setup({ handoff: async (key) => `pronta ${key.rank}` })
+    await scheduler.tick()
+    now = at(30_000)
+    expect(await scheduler.tick()).toBe('sent')
+    expect(started).toEqual([])
+    expect(await entry(1)).toMatchObject({ state: 'due', sentAt: now.toISOString(), caption: 'pronta 1' })
+    expect(await entry(2)).toMatchObject({ state: 'queued' })
+  })
+
+  it('in handoff mode, marks the clip failed when its export is missing', async () => {
+    await queueClips(1)
+    const { scheduler } = setup({ handoff: async () => null })
+    await scheduler.tick()
+    now = at(30_000)
+    expect(await scheduler.tick()).toBe('failed')
+    expect(await entry(1)).toMatchObject({ state: 'failed' })
   })
 
   it('sends one clip only, even after sleeping through several slots', async () => {

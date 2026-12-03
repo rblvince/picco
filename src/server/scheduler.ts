@@ -1,6 +1,7 @@
 /**
  * The publishing scheduler: on each tick it checks whether a calendar slot fell since the last look
- * and, if so, sends the first ready clip of the queue to the TikTok inbox through the publisher.
+ * and, if so, sends the first ready clip of the queue to the TikTok inbox through the publisher
+ * (or, in handoff mode, marks it due for Jarvis to post from the browser).
  * Outcomes are written to the library, so the record survives a restart.
  */
 import { latestDueSlot } from '../core/calendar.ts'
@@ -25,6 +26,12 @@ export interface SchedulerDeps {
   /** Whether a clip can be sent now (cut, approved, rendered with subtitles). */
   readonly isReady: (key: ClipKey) => Promise<boolean>
   readonly now: () => Date
+  /**
+   * Handoff mode: instead of calling TikTok, a due clip is refreshed in the outbox and marked `due`
+   * for Jarvis to post from the browser. Returns the caption it was exported with, or null when the
+   * export could not be made.
+   */
+  readonly handoff?: (key: ClipKey) => Promise<string | null>
 }
 
 export interface Scheduler {
@@ -73,8 +80,25 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   const release = (key: ClipKey): Promise<Library> =>
     deps.library.update((current) => ({ ...current, entries: updateEntry(current.entries, key, { state: 'queued', sentAt: null }) }))
 
+  /** Hands a queued clip to Jarvis: fresh export in the outbox, then `due`. */
+  const handOff = async (key: ClipKey, handoff: (key: ClipKey) => Promise<string | null>): Promise<LibraryEntry> => {
+    const lib = await deps.library.load()
+    if (!queue(lib.entries).some((e) => sameClip(e, key))) throw notQueued(key)
+    const caption = await handoff(key)
+    if (caption === null) throw new Error('Esportazione in da-pubblicare non riuscita: la clip non è pronta')
+    const sentAt = deps.now().toISOString()
+    const saved = await deps.library.update((current) => ({
+      ...current,
+      entries: updateEntry(current.entries, key, { state: 'due', sentAt, caption, publishId: null, error: null }),
+    }))
+    const entry = saved.entries.find((e) => sameClip(e, key))
+    if (!entry) throw notQueued(key)
+    return entry
+  }
+
   /** Reserves the clip, then starts the upload; a refused start puts the clip back in the queue and rethrows. */
   const send = async (key: ClipKey): Promise<LibraryEntry> => {
+    if (deps.handoff) return handOff(key, deps.handoff)
     await reserve(key)
     let job: PublishJob
     try {

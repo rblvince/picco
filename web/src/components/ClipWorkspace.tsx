@@ -160,7 +160,7 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
           {view === 'trim' && <p className="text-sm text-ink-2">Questa clip non ha la sorgente orizzontale da montare: la rigeneri dall’analisi.</p>}
           {view === 'publish' && (
             <div className="space-y-5">
-              <PublishBox key={clip.version} runId={runId} streamer={streamer} clip={clip} onChange={onChange} job={job} onJobChange={onJobChange} />
+              <PublishBox key={clip.version} runId={runId} streamer={streamer} clip={clip} onChange={onChange} job={job} />
               <Button tone={flags.sent ? 'sign' : 'neutral'} size="md" className="w-full justify-between" disabled={!onNext} onClick={() => onNext?.()}>
                 Clip successiva
                 <Icon name="arrowRight" />

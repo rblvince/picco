@@ -65,3 +65,83 @@ export function chatCards(messages: readonly string[]): ChatCard[] {
     .sort((a, b) => a.first - b.first)
     .map(({ text, count }) => ({ text, count }))
 }
+
+// ── Chat feed: the live chat for the whole clip ────────────────────────────────────────────────────────────
+
+/** A chat message at its time on the edited clip (output seconds). */
+export interface TimedMessage {
+  readonly at: number
+  readonly text: string
+}
+
+export interface FeedLine {
+  readonly at: number
+  readonly text: string
+}
+
+export interface CountStep {
+  readonly at: number
+  readonly count: number
+}
+
+/** The reaction the chat repeated most, with its count as it grows. */
+export interface Highlight {
+  readonly text: string
+  readonly steps: readonly CountStep[]
+}
+
+export interface ChatFeed {
+  readonly lines: readonly FeedLine[]
+  readonly highlight: Highlight | null
+}
+
+/** A new line at most this often: thirty messages a second cannot be read, two can. */
+export const FEED_EVERY = 0.7
+/** Count changes closer than this merge into one. */
+const COUNT_STEP = 0.25
+
+interface Keyed {
+  readonly at: number
+  readonly text: string
+  readonly key: string
+}
+
+function keyed(messages: readonly TimedMessage[]): Keyed[] {
+  return [...messages]
+    .sort((a, b) => a.at - b.at)
+    .flatMap((message) => {
+      const text = readable(message.text)
+      const key = text === null ? '' : keyOf(text)
+      return text !== null && key.length > 0 ? [{ at: message.at, text, key }] : []
+    })
+}
+
+function countSteps(group: readonly Keyed[]): CountStep[] {
+  return group.reduce<CountStep[]>((steps, item, index) => {
+    const last = steps.at(-1)
+    if (last && item.at - last.at < COUNT_STEP) return [...steps.slice(0, -1), { at: last.at, count: index + 1 }]
+    return [...steps, { at: item.at, count: index + 1 }]
+  }, [])
+}
+
+function mostRepeated(items: readonly Keyed[]): readonly Keyed[] | null {
+  const groups = [...Map.groupBy(items, (item) => item.key).values()]
+  const best = groups.reduce<Keyed[] | null>((top, group) => (!top || group.length > top.length ? group : top), null)
+  return best && best.length > 1 ? best : null
+}
+
+/** The chat to show under the clip: a readable trickle of messages and the reaction it repeated most. */
+export function chatFeed(messages: readonly TimedMessage[]): ChatFeed {
+  const items = keyed(messages)
+  const top = mostRepeated(items)
+  const topKey = top?.[0]?.key ?? null
+  const lines = items
+    .filter((item) => item.key !== topKey)
+    .reduce<Keyed[]>((kept, item) => {
+      const last = kept.at(-1)
+      return last && (item.at - last.at < FEED_EVERY || last.key === item.key) ? kept : [...kept, item]
+    }, [])
+    .map(({ at, text }) => ({ at, text }))
+  const highlight = top ? { text: (top[0] as Keyed).text, steps: countSteps(top) } : null
+  return { lines, highlight }
+}

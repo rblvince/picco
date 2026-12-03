@@ -1,6 +1,19 @@
 import { sanitizeAssText } from './ass.ts'
-import type { ChatCard } from './chat-scene.ts'
-import { bugLines, cardLines, DIRETTA_STYLES, gameFrameLines, meterLines, peakLines, titleLines, type GameBox } from './diretta.ts'
+import { feedLines, type FeedWindow } from './chat-feed.ts'
+import type { ChatCard, ChatFeed } from './chat-scene.ts'
+import {
+  bugLines,
+  cardLines,
+  DIRETTA_STYLES,
+  gameFrameLines,
+  LOOP_SECONDS,
+  meterLines,
+  peakLines,
+  peakWindow,
+  titleLines,
+  TITLE_SECONDS,
+  type GameBox,
+} from './diretta.ts'
 import { spanOffsets, type Span } from './cuts.ts'
 import type { HookSlot } from './edl/types.ts'
 import type { Bucket } from './types.ts'
@@ -31,6 +44,8 @@ export interface Signature {
   readonly game?: GameBox | null
   /** Chat cards shown after the peak. */
   readonly chat?: readonly ChatCard[]
+  /** The live chat for the whole clip, with its most repeated reaction pinned. */
+  readonly feed?: ChatFeed
   /** Stream time (VOD seconds) at the first frame, for the LIVE clock; absent hides the clock. */
   readonly clockStart?: number | null
   /** The clip loops: the hook comes back over the seam. */
@@ -72,6 +87,18 @@ export function heatLevels(buckets: readonly Pick<Bucket, 'start' | 'messages'>[
     .map((bucket) => ({ at: Math.max(0, bucket.start - start), level: bucket.messages / busiest, rate: bucket.messages / bucketSeconds }))
 }
 
+/** The feed waits for the opening title, leaves the loop seam to it and steps aside for the peak. */
+function feedWindow(signature: Signature, duration: number, peak: number | null): FeedWindow {
+  const titled = signature.hook !== null
+  const seam = duration - LOOP_SECONDS
+  return {
+    start: titled ? Math.min(TITLE_SECONDS, duration) : 0,
+    end: titled && signature.loop && seam > TITLE_SECONDS ? seam : duration,
+    pause: peak !== null ? peakWindow(peak, duration) : null,
+    game: signature.game ?? null,
+  }
+}
+
 /** Every Diretta line for a clip of the given length; a minimal signature keeps only the hook and the peak. */
 export function signatureLines(signature: Signature, duration: number): string[] {
   const peak = signature.peakSeconds !== null && signature.peakSeconds >= 0 && signature.peakSeconds < duration ? signature.peakSeconds : null
@@ -83,6 +110,7 @@ export function signatureLines(signature: Signature, duration: number): string[]
     ...(full && game ? gameFrameLines(game, duration) : []),
     ...(signature.hook ? titleLines(signature.hook, signature.hookSlot, duration, signature.loop ?? false) : []),
     ...(peak !== null ? peakLines(peak, game) : []),
+    ...(full && signature.feed ? feedLines(signature.feed, feedWindow(signature, duration, peak)) : []),
     ...(full && peak !== null && signature.chat ? cardLines(signature.chat, peak, duration, game) : []),
   ]
 }

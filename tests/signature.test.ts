@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { heatLevels, hookText } from '../src/core/signature.ts'
+import { formatAssTime } from '../src/core/ass.ts'
+import { chatFeed } from '../src/core/chat-scene.ts'
+import { heatLevels, hookText, signatureLines } from '../src/core/signature.ts'
 import { buildAss, type Cue } from '../src/core/subtitles.ts'
 
 const dialogues = (ass: string): string[] => ass.split('\n').filter((line) => line.startsWith('Dialogue:'))
@@ -118,5 +120,24 @@ describe('buildAss with the Picco signature', () => {
     const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature: { hook: null, peakSeconds: null, heat: [] } }))
     expect(lines.some((line) => line.endsWith('DALLA LIVE') || line.includes('IL PICCO') || line.endsWith('CHAT'))).toBe(false)
     expect(lines.some((line) => line.endsWith('PICCO'))).toBe(true)
+  })
+})
+
+describe('signatureLines with the chat feed', () => {
+  const feed = chatFeed([0.5, 1, 4, 6, 9, 12].map((at, k) => ({ at, text: k % 2 ? 'NOOO' : `messaggio ${k}` })))
+  const base = { hook: 'CIAO', peakSeconds: 6, heat: [], feed }
+  const feedStarts = (lines: readonly string[]): string[] =>
+    lines.filter((line) => /^Dialogue: 2[34],/.test(line)).map((line) => line.split(',')[1] as string)
+
+  it('waits for the opening title and steps aside for the peak', () => {
+    const starts = feedStarts(signatureLines(base, 15))
+    expect(starts.length).toBeGreaterThan(0)
+    expect(starts.every((s) => s >= formatAssTime(2.5))).toBe(true)
+    expect(starts.some((s) => s > formatAssTime(5.45) && s < formatAssTime(8.8))).toBe(false)
+  })
+
+  it('starts on the first frame when there is no title, and stays out of minimal presets', () => {
+    expect(feedStarts(signatureLines({ ...base, hook: null }, 15))).toContain(formatAssTime(0.5))
+    expect(feedStarts(signatureLines({ ...base, minimal: true }, 15))).toEqual([])
   })
 })

@@ -7,7 +7,7 @@ import { access, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { shiftSpans, toOutputTime, type Span } from '../core/cuts.ts'
-import { chatCards } from '../core/chat-scene.ts'
+import { chatCards, chatFeed, type ChatFeed } from '../core/chat-scene.ts'
 import { gameBoxOf } from '../core/diretta.ts'
 import { layerLines } from '../core/edl/compileAss.ts'
 import { keptSpansOf, outputDuration } from '../core/edl/evaluate.ts'
@@ -16,7 +16,7 @@ import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans, type Cue } from '../core/subtitles.ts'
 import { isPlainKind, projectArgs, projectPreviewArgs, type Layout } from '../infra/vertical.ts'
 import { transcribeClip } from '../infra/whisper.ts'
-import { chatBetween } from './caption-writer.ts'
+import { chatBetween, timedChatBetween } from './caption-writer.ts'
 import { HttpError } from './errors.ts'
 import { validateProject } from './projects.ts'
 import { ensureSource, subtitleScriptPath, type RenderDeps } from './render.ts'
@@ -56,10 +56,25 @@ async function captionCues(source: string, kept: readonly Span[], clip: RunClip,
 /** Chat read after the peak for the cards: long enough for a burst, short enough to stay on the moment. */
 const CHAT_WINDOW_SECONDS = 10
 
+/** The chat written over the kept spans, at its time on the edited clip; cut stretches drop out. */
+async function feedOf(dir: string, kept: readonly Span[]): Promise<ChatFeed> {
+  const first = kept[0]
+  const last = kept.at(-1)
+  if (!first || !last) return chatFeed([])
+  const messages = await timedChatBetween(dir, first.start, last.end)
+  return chatFeed(
+    messages.flatMap((m) => {
+      const at = toOutputTime(m.offsetSeconds, kept)
+      return at === null ? [] : [{ at, text: m.text }]
+    }),
+  )
+}
+
 async function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, kept: readonly Span[], dir: string): Promise<Signature> {
   // Cinema draws its own chrome and chat strip: it keeps only the hook and the peak.
   const minimal = project.preset === 'cinema'
   const chat = minimal ? [] : chatCards(await chatBetween(dir, clip.peakAt, clip.peakAt + CHAT_WINDOW_SECONDS))
+  const feed = minimal ? undefined : await feedOf(dir, kept)
   return {
     hook: hookText(clip.caption),
     peakSeconds: toOutputTime(clip.peakAt, kept),
@@ -67,6 +82,7 @@ async function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, 
     hookSlot: project.finish.hookSlot,
     game: gameBoxOf(project.layers),
     chat,
+    feed,
     clockStart: kept[0]?.start ?? null,
     loop: project.finish.loop,
     minimal,

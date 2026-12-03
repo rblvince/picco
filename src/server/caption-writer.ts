@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { assembleCaption, buildCaptionPrompt, type CaptionDraft } from '../core/caption-draft.ts'
 import { parseTwitchDownloaderChat } from '../core/chat-parse.ts'
 import { clipWords, parseWhisperWords } from '../core/subtitles.ts'
+import type { ChatMessage } from '../core/types.ts'
 import { HttpError } from './errors.ts'
 import { getRun, runDir, type RunClip } from './runs.ts'
 
@@ -37,14 +38,18 @@ async function transcript(dir: string, clip: RunClip): Promise<string> {
 }
 
 /** Chat messages of the run written in [from, to] (VOD seconds); none when the run has no chat log. */
-export async function chatBetween(dir: string, from: number, to: number): Promise<string[]> {
+export async function timedChatBetween(dir: string, from: number, to: number): Promise<ChatMessage[]> {
   try {
     const log = parseTwitchDownloaderChat(JSON.parse(await readFile(join(dir, 'chat.json'), 'utf8')))
-    return log.messages.filter((m) => m.offsetSeconds >= from && m.offsetSeconds <= to).map((m) => m.text)
+    return log.messages.filter((m) => m.offsetSeconds >= from && m.offsetSeconds <= to)
   } catch (error: unknown) {
     if (isMissing(error)) return []
     throw error
   }
+}
+
+export async function chatBetween(dir: string, from: number, to: number): Promise<string[]> {
+  return (await timedChatBetween(dir, from, to)).map((m) => m.text)
 }
 
 /** Chat messages written while the clip plays (VOD seconds). */

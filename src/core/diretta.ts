@@ -24,8 +24,8 @@ export interface HeatStep {
   readonly rate?: number
 }
 
-const YELLOW = PICCO_YELLOW_BGR
-const INK = '120C0D'
+export const YELLOW = PICCO_YELLOW_BGR
+export const INK = '120C0D'
 const PLATE = '1E1C24'
 const WHITE = 'FFFFFF'
 const RED = '303BFF'
@@ -39,14 +39,14 @@ export const DIRETTA_STYLES = [
 
 /** Condensed caps average about half an em: enough to size plates around the text. */
 const EM_RATIO = 0.5
-const textWidth = (text: string, size: number): number => Math.round(text.length * size * EM_RATIO)
+export const textWidth = (text: string, size: number): number => Math.round(text.length * size * EM_RATIO)
 
-const box = (x: number, y: number, w: number, h: number): string => `m ${x} ${y} l ${x + w} ${y} l ${x + w} ${y + h} l ${x} ${y + h}`
+export const box = (x: number, y: number, w: number, h: number): string => `m ${x} ${y} l ${x + w} ${y} l ${x + w} ${y + h} l ${x} ${y + h}`
 const draw = (color: string, path: string, extra = ''): string => `{\\an7\\pos(0,0)\\bord0\\shad0\\c&H${color}&${extra}\\p1}${path}`
 const label = (x: number, y: number, color: string, size: number, text: string, extra = ''): string =>
   `{\\an4\\pos(${x},${y})\\c&H${color}&\\fs${size}${extra}}${text}`
 
-const MARGIN = 49
+export const MARGIN = 49
 
 export function formatClock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
@@ -136,9 +136,9 @@ export function meterLines(heat: readonly HeatStep[], duration: number, peak: nu
 // ── Lower-third: kicker and hook on a plate, wiped in and out ──────────────────────────────────────────────
 const TITLE = { x: MARGIN, y: 442, size: 101, padLeft: 80, padRight: 69, padY: 20, bar: 30, kickerGap: 48 }
 const TITLE_MAX_W = FRAME_W - 2 * MARGIN
-const TITLE_SECONDS = 2.5
+export const TITLE_SECONDS = 2.5
 const WIPE_MS = 280
-const LOOP_SECONDS = 0.35
+export const LOOP_SECONDS = 0.35
 /** Below this size one line gets hard to read: the hook goes on two lines instead. */
 const MIN_ONE_LINE_SIZE = 80
 
@@ -214,7 +214,7 @@ const STINGER = { y: 500, h: 150, stripe: 22 }
 const FLASH_SECONDS = 0.15
 const FLASH_ALPHA = '8C'
 const TAG_SECONDS = 2.5
-const DEFAULT_GAME: GameBox = { x: 0, y: 653, width: FRAME_W, height: 607 }
+export const DEFAULT_GAME: GameBox = { x: 0, y: 653, width: FRAME_W, height: 607 }
 
 function stingerLines(peak: number): string[] {
   const start = peak - STINGER_LEAD
@@ -324,4 +324,9 @@ export function cardLines(cards: readonly ChatCard[], peak: number, duration: nu
       return cardSet(card, slot, shifted && !isNew ? slot + 1 : slot, isNew, at, until, until === end)
     })
   })
+}
+
+/** From the stinger to the last card: the stretch the peak owns above the game. */
+export function peakWindow(peak: number, duration: number): { readonly start: number; readonly end: number } {
+  return { start: Math.max(0, peak - STINGER_LEAD), end: Math.min(duration, peak + CARDS_SECONDS) }
 }

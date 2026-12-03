@@ -115,7 +115,8 @@ const offlinePublisher: Pick<Publisher, 'start' | 'list'> = {
 const libraryDir = resolve(outputRoot, '.picco')
 const isReady = clipReady(outputRoot)
 const now = (): Date => new Date()
-const libraryStores = { store: fileLibraryStore(libraryDir), schedule: fileScheduleStore(libraryDir) }
+const reportDamaged = (setAside: string): void => logError(new Error(`Damaged library file set aside: ${setAside}`))
+const libraryStores = { store: fileLibraryStore(libraryDir, reportDamaged), schedule: fileScheduleStore(libraryDir, reportDamaged) }
 const scheduler = createScheduler({
   library: libraryStores.store,
   schedule: libraryStores.schedule,
@@ -147,7 +148,8 @@ const app = createApp({
   library,
 })
 
-await scheduler.recover()
+// A failed recovery must not keep the server down: the interrupted sends simply stay "sending".
+await scheduler.recover().catch(logError)
 runScheduler(scheduler, SCHEDULER_TICK_MS, logError)
 
 app.listen(listenPort, HOST, () => {

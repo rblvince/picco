@@ -7,10 +7,12 @@ import { latestDueSlot } from '../core/calendar.ts'
 import { queue, sameClip, sentWithin, updateEntry, type ClipKey, type LibraryEntry } from '../core/library.ts'
 import { HttpError } from './errors.ts'
 import { MAX_SLOTS_PER_DAY, type Library, type LibraryStore, type ScheduleStore } from './library-store.ts'
-import type { Publisher, PublishJob } from './publisher.ts'
+import { PublisherBusyError, type Publisher, type PublishJob } from './publisher.ts'
 import { getRun } from './runs.ts'
 
 const DAY_MS = 86_400_000
+/** A slot missed by more than this (the Mac was asleep, the server down) is dropped, not sent in the night. */
+export const MAX_LATENESS_MS = 2 * 60 * 60 * 1000
 const INTERRUPTED = 'Invio interrotto perché il server è stato riavviato: controlla la inbox TikTok, poi rimetti la clip in coda se serve'
 
 /** What one tick did, for logs and tests. */
@@ -57,16 +59,33 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   const markChecked = (now: Date): Promise<Library> =>
     deps.library.update((lib) => ({ ...lib, checkedAt: now.toISOString() }))
 
-  /** Starts the upload, then records the clip as sending. A refused start leaves the library untouched. */
-  const send = async (key: ClipKey): Promise<LibraryEntry> => {
-    const job = await deps.publisher.start(key.runId, key.rank)
+  const notQueued = (key: ClipKey): HttpError => new HttpError(404, `Clip ${key.rank} of run ${key.runId} is not in the queue`)
+
+  /** Reserves a queued clip as sending, so a running upload always has a record to settle. */
+  const reserve = (key: ClipKey): Promise<Library> => {
     const sentAt = deps.now().toISOString()
-    const lib = await deps.library.update((current) => ({
-      ...current,
-      entries: updateEntry(current.entries, key, { state: 'sending', sentAt, caption: job.caption, publishId: null, error: null }),
-    }))
+    return deps.library.update((current) => {
+      if (!queue(current.entries).some((e) => sameClip(e, key))) throw notQueued(key)
+      return { ...current, entries: updateEntry(current.entries, key, { state: 'sending', sentAt, publishId: null, error: null }) }
+    })
+  }
+
+  const release = (key: ClipKey): Promise<Library> =>
+    deps.library.update((current) => ({ ...current, entries: updateEntry(current.entries, key, { state: 'queued', sentAt: null }) }))
+
+  /** Reserves the clip, then starts the upload; a refused start puts the clip back in the queue and rethrows. */
+  const send = async (key: ClipKey): Promise<LibraryEntry> => {
+    await reserve(key)
+    let job: PublishJob
+    try {
+      job = await deps.publisher.start(key.runId, key.rank)
+    } catch (error: unknown) {
+      await release(key)
+      throw error
+    }
+    const lib = await deps.library.update((current) => ({ ...current, entries: updateEntry(current.entries, key, { caption: job.caption }) }))
     const entry = lib.entries.find((e) => sameClip(e, key))
-    if (!entry) throw new HttpError(404, `Clip ${key.rank} of run ${key.runId} is not in the library`)
+    if (!entry) throw notQueued(key)
     return entry
   }
 
@@ -81,7 +100,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const now = deps.now()
     const [lib, schedule] = await Promise.all([deps.library.load(), deps.schedule.load()])
     const due = lib.checkedAt ? latestDueSlot(schedule, new Date(lib.checkedAt), now) : null
-    if (!due) {
+    if (!due || now.getTime() - due.getTime() > MAX_LATENESS_MS) {
       await markChecked(now)
       return 'idle'
     }
@@ -98,15 +117,18 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     }
     try {
       await send(next)
-      await markChecked(now)
-      return 'sent'
     } catch (error: unknown) {
+      // TikTok busy with another send: the slot and the clip wait for the next tick.
+      if (error instanceof PublisherBusyError) return 'busy'
       await deps.library.update((current) => ({
         checkedAt: now.toISOString(),
         entries: updateEntry(current.entries, next, { state: 'failed', error: errorMessage(error) }),
       }))
       return 'failed'
     }
+    // Outside the try: once the upload is running, a failed bookkeeping write must not mark the clip failed.
+    await markChecked(now)
+    return 'sent'
   }
 
   return {
@@ -120,13 +142,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       }
     },
 
-    async sendNow(key) {
-      const lib = await deps.library.load()
-      if (!queue(lib.entries).some((e) => sameClip(e, key))) {
-        throw new HttpError(404, `Clip ${key.rank} of run ${key.runId} is not in the queue`)
-      }
-      return send(key)
-    },
+    sendNow: send,
 
     async settle(job) {
       const key = { runId: job.runId, rank: job.rank }

@@ -13,6 +13,14 @@ const DONE_STATUSES: ReadonlySet<string> = new Set(['SEND_TO_USER_INBOX', 'PUBLI
 
 export type PublishState = 'uploading' | 'processing' | 'inbox' | 'failed'
 
+/** Another send is starting or running: a passing condition, unlike a refusal of the clip itself. */
+export class PublisherBusyError extends HttpError {
+  constructor() {
+    super(409, 'Un altro invio a TikTok è in corso: attendi che finisca')
+    this.name = 'PublisherBusyError'
+  }
+}
+
 export interface PublishJob {
   readonly id: string
   readonly runId: string
@@ -142,7 +150,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
   return {
     async start(runId, rank) {
       const busy = [...jobs.values()].some((job) => job.state === 'uploading' || job.state === 'processing')
-      if (starting || busy) throw new HttpError(409, 'Un altro invio a TikTok è in corso: attendi che finisca')
+      if (starting || busy) throw new PublisherBusyError()
       starting = true
       try {
         return await createJob(runId, rank)

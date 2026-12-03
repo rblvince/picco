@@ -3,13 +3,13 @@ import { WEEKDAYS, type Schedule, type Slot, type Weekday } from '../../../src/c
 import type { EntryState } from '../../../src/core/library.ts'
 
 export const WEEKDAY_LABELS: Record<Weekday, string> = {
-  mon: 'L',
-  tue: 'M',
-  wed: 'M',
-  thu: 'G',
-  fri: 'V',
-  sat: 'S',
-  sun: 'D',
+  mon: 'Lu',
+  tue: 'Ma',
+  wed: 'Me',
+  thu: 'Gi',
+  fri: 'Ve',
+  sat: 'Sa',
+  sun: 'Do',
 }
 
 export const WEEKDAY_NAMES: Record<Weekday, string> = {

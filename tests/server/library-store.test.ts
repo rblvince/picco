@@ -52,14 +52,18 @@ describe('fileLibraryStore', () => {
     expect((await store.load()).checkedAt).toBe(NOW.toISOString())
   })
 
-  it('sets a damaged file aside as .bad and starts over', async () => {
+  it('sets a damaged file aside under its own .bad name, reports it and starts over', async () => {
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'library.json'), '{ not json')
-    const store = fileLibraryStore(dir)
+    const damaged: string[] = []
+    const store = fileLibraryStore(dir, (path) => damaged.push(path))
 
     expect(await store.load()).toEqual({ entries: [], checkedAt: null })
-    await store.update((lib) => ({ ...lib, checkedAt: NOW.toISOString() }))
-    expect(await readFile(join(dir, 'library.json.bad'), 'utf8')).toBe('{ not json')
+    await writeFile(join(dir, 'library.json'), '{ broken again')
+    await store.load()
+    const bad = (await readdir(dir)).filter((name) => /^library\.json\..+\.bad$/.test(name))
+    expect(bad).toHaveLength(2)
+    expect([...damaged].sort()).toEqual(bad.map((name) => join(dir, name)).sort())
   })
 })
 
@@ -116,10 +120,11 @@ describe('fileScheduleStore', () => {
     expect(await fileScheduleStore(dir).load()).toEqual(custom)
   })
 
-  it('falls back to the default when the file is damaged, keeping it as .bad', async () => {
+  it('falls back to the default calendar, paused, when the file is damaged', async () => {
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'schedule.json'), JSON.stringify({ slots: 'nope' }))
-    expect(await fileScheduleStore(dir).load()).toEqual(DEFAULT_SCHEDULE)
-    expect(await readFile(join(dir, 'schedule.json.bad'), 'utf8')).toContain('nope')
+    expect(await fileScheduleStore(dir).load()).toEqual({ ...DEFAULT_SCHEDULE, paused: true })
+    const [bad] = (await readdir(dir)).filter((name) => name.endsWith('.bad'))
+    expect(await readFile(join(dir, bad ?? 'missing'), 'utf8')).toContain('nope')
   })
 })

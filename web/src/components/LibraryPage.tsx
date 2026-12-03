@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorMessage, type LibraryEntry, type LibraryView, type QueuedClip } from '../lib/api.ts'
+import { api, errorMessage, type LibraryEntry, type LibraryView, type QueuedClip, type Schedule } from '../lib/api.ts'
 import { ENTRY_STATE_LABELS, slotLabel } from '../lib/library.ts'
 import { startPoll } from '../lib/poll.ts'
 import { clipHref } from '../lib/route.ts'
@@ -23,6 +23,7 @@ export function LibraryPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const locked = useRef(false)
   const generation = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -48,9 +49,14 @@ export function LibraryPage() {
     })
   }, [refresh])
 
-  /** One action at a time; the page reloads afterwards, whatever the outcome. */
+  /**
+   * One action at a time, guarded by a ref so buttons stay enabled (and keep focus) meanwhile;
+   * polls already in flight are discarded, and the page reloads afterwards, whatever the outcome.
+   */
   const act = (action: Action) => async (entry: LibraryEntry) => {
-    if (busy !== null) return
+    if (locked.current) return
+    locked.current = true
+    generation.current += 1
     setBusy(keyOf(entry))
     setActionError(null)
     try {
@@ -58,6 +64,7 @@ export function LibraryPage() {
     } catch (reason: unknown) {
       setActionError(errorMessage(reason))
     } finally {
+      locked.current = false
       setBusy(null)
       await refresh()
     }
@@ -65,6 +72,12 @@ export function LibraryPage() {
 
   if (!view) {
     return loadError ? <ErrorNote>{loadError}</ErrorNote> : <p className="text-ink-3">Caricamento della libreria…</p>
+  }
+
+  const onScheduleSaved = (schedule: Schedule) => {
+    generation.current += 1
+    setView((current) => (current ? { ...current, schedule } : current))
+    void refresh()
   }
 
   const now = new Date()
@@ -83,7 +96,7 @@ export function LibraryPage() {
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start">
         <Panel title="Calendario">
-          <CalendarEditor key={JSON.stringify(view.schedule)} saved={view.schedule} dailyLimit={view.dailyLimit} onSaved={() => void refresh()} />
+          <CalendarEditor saved={view.schedule} dailyLimit={view.dailyLimit} onSaved={onScheduleSaved} />
         </Panel>
 
         <div className="space-y-8">
@@ -98,7 +111,7 @@ export function LibraryPage() {
                     entry={entry}
                     label={entry.slot ? slotLabel(entry.slot, now, view.schedule.timezone) : null}
                     paused={view.schedule.paused}
-                    disabled={busy !== null}
+                    busy={busy === keyOf(entry)}
                     onUp={index > 0 ? () => void moveTo(index - 1)(entry) : null}
                     onDown={index < view.queue.length - 1 ? () => void moveTo(index + 1)(entry) : null}
                     onSend={() => void act((e) => api.sendNow(e.runId, e.rank))(entry)}
@@ -117,7 +130,7 @@ export function LibraryPage() {
                   <ArchiveRow
                     key={keyOf(entry)}
                     entry={entry}
-                    disabled={busy !== null}
+                    busy={busy === keyOf(entry)}
                     onRequeue={() => void act((e) => api.requeue(e.runId, e.rank))(entry)}
                     onPublished={() => void act((e) => api.markPublished(e.runId, e.rank))(entry)}
                   />
@@ -143,13 +156,14 @@ interface QueueRowProps {
   readonly entry: QueuedClip
   readonly label: string | null
   readonly paused: boolean
-  readonly disabled: boolean
+  /** This row's action is running: its buttons say so instead of turning off. */
+  readonly busy: boolean
   readonly onUp: (() => void) | null
   readonly onDown: (() => void) | null
   readonly onSend: () => void
 }
 
-function QueueRow({ entry, label, paused, disabled, onUp, onDown, onSend }: QueueRowProps) {
+function QueueRow({ entry, label, paused, busy, onUp, onDown, onSend }: QueueRowProps) {
   const when = !entry.ready
     ? 'Da completare: serve il render con i sottotitoli'
     : paused
@@ -165,15 +179,15 @@ function QueueRow({ entry, label, paused, disabled, onUp, onDown, onSend }: Queu
         <p className={`text-sm ${entry.ready ? 'text-ink-2' : 'text-ink-3'}`}>{when}</p>
       </div>
       <div className="flex items-center gap-1">
-        <Button size="sm" tone="quiet" aria-label={`Sposta su la clip ${entry.rank}`} disabled={disabled || !onUp} onClick={onUp ?? undefined}>
+        <Button size="sm" tone="quiet" aria-label={`Sposta su la clip ${entry.rank}`} disabled={!onUp} onClick={onUp ?? undefined}>
           ↑
         </Button>
-        <Button size="sm" tone="quiet" aria-label={`Sposta giù la clip ${entry.rank}`} disabled={disabled || !onDown} onClick={onDown ?? undefined}>
+        <Button size="sm" tone="quiet" aria-label={`Sposta giù la clip ${entry.rank}`} disabled={!onDown} onClick={onDown ?? undefined}>
           ↓
         </Button>
-        <Button size="sm" disabled={disabled || !entry.ready} onClick={onSend} title="Invia subito la bozza alla inbox TikTok">
+        <Button size="sm" disabled={!entry.ready} aria-busy={busy} onClick={onSend} title="Invia subito la bozza alla inbox TikTok">
           <Icon name="send" />
-          Invia ora
+          {busy ? 'Invio…' : 'Invia ora'}
         </Button>
       </div>
     </li>
@@ -182,7 +196,7 @@ function QueueRow({ entry, label, paused, disabled, onUp, onDown, onSend }: Queu
 
 interface ArchiveRowProps {
   readonly entry: LibraryEntry
-  readonly disabled: boolean
+  readonly busy: boolean
   readonly onRequeue: () => void
   readonly onPublished: () => void
 }
@@ -195,7 +209,7 @@ const STATE_TONES: Record<LibraryEntry['state'], string> = {
   failed: 'bg-stop-dim text-stop',
 }
 
-function ArchiveRow({ entry, disabled, onRequeue, onPublished }: ArchiveRowProps) {
+function ArchiveRow({ entry, busy, onRequeue, onPublished }: ArchiveRowProps) {
   const date = entry.state === 'published' ? entry.publishedAt : entry.sentAt
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
@@ -209,14 +223,14 @@ function ArchiveRow({ entry, disabled, onRequeue, onPublished }: ArchiveRowProps
         {entry.error && <p className="text-sm text-stop">{entry.error}</p>}
       </div>
       {entry.state === 'failed' && (
-        <Button size="sm" disabled={disabled} onClick={onRequeue}>
-          Rimetti in coda
+        <Button size="sm" aria-busy={busy} onClick={onRequeue}>
+          {busy ? 'Attendi…' : 'Rimetti in coda'}
         </Button>
       )}
       {entry.state === 'inbox' && (
-        <Button size="sm" tone="go" disabled={disabled} onClick={onPublished} title="Dopo averla pubblicata dall'app TikTok">
+        <Button size="sm" tone="go" aria-busy={busy} onClick={onPublished} title="Dopo averla pubblicata dall'app TikTok">
           <Icon name="check" />
-          Segna pubblicata
+          {busy ? 'Attendi…' : 'Segna pubblicata'}
         </Button>
       )}
     </li>

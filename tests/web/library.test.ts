@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule } from '../../src/core/calendar.ts'
-import { addSlot, removeSlot, setSlotTime, slotLabel, toggleDay } from '../../web/src/lib/library.ts'
+import { WEEKDAYS } from '../../src/core/calendar.ts'
+import { WEEKDAY_LABELS, addSlot, removeSlot, setSlotTime, slotLabel, toggleDay } from '../../web/src/lib/library.ts'
 
 const ROME = 'Europe/Rome'
 /** Wednesday 2026-12-02, 10:00 in Rome. */
@@ -42,5 +43,13 @@ describe('calendar editing', () => {
     expect(added.slots[1]).toEqual({ days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '19:00' })
     expect(setSlotTime(added, 1, '20:30').slots[1]?.time).toBe('20:30')
     expect(removeSlot(added, 0).slots).toEqual([added.slots[1]])
+  })
+})
+
+describe('weekday labels', () => {
+  it('tells every day apart, Tuesday and Wednesday included', () => {
+    const labels = WEEKDAYS.map((day) => WEEKDAY_LABELS[day])
+    expect(new Set(labels).size).toBe(WEEKDAYS.length)
+    expect(labels).toEqual(['Lu', 'Ma', 'Me', 'Gi', 'Ve', 'Sa', 'Do'])
   })
 })

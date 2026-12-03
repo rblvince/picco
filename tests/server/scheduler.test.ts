@@ -6,7 +6,7 @@ import type { Schedule } from '../../src/core/calendar.ts'
 import { enqueue, type ClipKey, type LibraryEntry } from '../../src/core/library.ts'
 import { HttpError } from '../../src/server/errors.ts'
 import { fileLibraryStore, fileScheduleStore, type LibraryStore } from '../../src/server/library-store.ts'
-import type { PublishJob } from '../../src/server/publisher.ts'
+import { PublisherBusyError, type PublishJob } from '../../src/server/publisher.ts'
 import { updateClipEdit } from '../../src/server/runs.ts'
 import { clipReady, createScheduler } from '../../src/server/scheduler.ts'
 import { makeRun } from './helpers.ts'
@@ -30,16 +30,21 @@ const job = (key: ClipKey, patch: Partial<PublishJob> = {}): PublishJob => ({
   ...patch,
 })
 
-function fakePublisher(fail?: Error) {
+function fakePublisher(initialFail?: Error) {
   const started: ClipKey[] = []
   let running: PublishJob[] = []
+  let fail = initialFail
+  let onStart: (key: ClipKey) => Promise<void> = async () => {}
   return {
     started,
     setRunning: (jobs: PublishJob[]) => { running = jobs },
+    setFail: (error: Error | undefined) => { fail = error },
+    setOnStart: (hook: (key: ClipKey) => Promise<void>) => { onStart = hook },
     publisher: {
       async start(runId: string, rank: number): Promise<PublishJob> {
         if (fail) throw fail
         started.push({ runId, rank })
+        await onStart({ runId, rank })
         return job({ runId, rank })
       },
       list: () => running,
@@ -115,6 +120,20 @@ describe('scheduler', () => {
     expect(started).toHaveLength(1)
   })
 
+  it('still sends a slot missed by less than two hours, but drops one missed by more', async () => {
+    await queueClips(1)
+    const late = setup()
+    await late.scheduler.tick()
+    now = at(90 * MINUTE)
+    expect(await late.scheduler.tick()).toBe('sent')
+
+    await queueClips(2)
+    now = at(24 * 60 * MINUTE + 3 * 60 * MINUTE)
+    expect(await late.scheduler.tick()).toBe('idle')
+    expect(late.started).toEqual([{ runId: 'r1', rank: 1 }])
+    expect(await entry(2)).toMatchObject({ state: 'queued' })
+  })
+
   it('skips clips that are not ready and sends the next one', async () => {
     await queueClips(1, 2)
     const { scheduler, started } = setup({ ready: (key) => key.rank !== 1 })
@@ -171,6 +190,36 @@ describe('scheduler', () => {
     expect(started).toEqual([{ runId: 'r1', rank: 1 }])
   })
 
+  it('keeps the slot and the clip when TikTok is busy starting another send, and retries on the next tick', async () => {
+    await queueClips(1)
+    const { scheduler, started, setFail } = setup({ fail: new PublisherBusyError() })
+    await scheduler.tick()
+    now = at(MINUTE)
+    expect(await scheduler.tick()).toBe('busy')
+    expect(await entry(1)).toMatchObject({ state: 'queued', error: null, sentAt: null })
+    setFail(undefined)
+    now = at(2 * MINUTE)
+    expect(await scheduler.tick()).toBe('sent')
+    expect(started).toEqual([{ runId: 'r1', rank: 1 }])
+  })
+
+  it('records the clip as sending before the upload starts', async () => {
+    await queueClips(1)
+    const { scheduler, setOnStart } = setup()
+    const seen: (string | undefined)[] = []
+    setOnStart(async (key) => { seen.push((await entry(key.rank))?.state) })
+    await scheduler.sendNow({ runId: 'r1', rank: 1 })
+    expect(seen).toEqual(['sending'])
+  })
+
+  it('keeps the outcome of a send that settles before its start returns', async () => {
+    await queueClips(1)
+    const { scheduler, setOnStart } = setup()
+    setOnStart((key) => scheduler.settle(job(key, { state: 'inbox', publishId: 'v_fast' })))
+    await scheduler.sendNow({ runId: 'r1', rank: 1 })
+    expect(await entry(1)).toMatchObject({ state: 'inbox', publishId: 'v_fast', caption: 'caption 1' })
+  })
+
   it('marks the clip failed when the send cannot start, without retrying it', async () => {
     await queueClips(1)
     const { scheduler } = setup({ fail: new HttpError(401, 'TikTok non collegato') })
@@ -195,9 +244,9 @@ describe('scheduler', () => {
 
   it('leaves the queue alone when a send now is refused', async () => {
     await queueClips(1)
-    const { scheduler } = setup({ fail: new HttpError(409, 'Un altro invio a TikTok è in corso') })
-    await expect(scheduler.sendNow({ runId: 'r1', rank: 1 })).rejects.toMatchObject({ status: 409 })
-    expect(await entry(1)).toMatchObject({ state: 'queued', error: null })
+    const { scheduler } = setup({ fail: new HttpError(401, 'TikTok non collegato') })
+    await expect(scheduler.sendNow({ runId: 'r1', rank: 1 })).rejects.toMatchObject({ status: 401 })
+    expect(await entry(1)).toMatchObject({ state: 'queued', error: null, sentAt: null })
   })
 
   it('records the outcome of a send: inbox with its publish id, or failed with the reason', async () => {

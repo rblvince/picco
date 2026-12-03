@@ -1,7 +1,7 @@
 /**
  * The clip library and the publishing calendar on disk, in `output/.picco/`. Writes are atomic
- * (tmp + rename) and queued per file; a file that no longer parses is set aside as `.bad` and the
- * store starts over, so a hand edit gone wrong never blocks publishing.
+ * (tmp + rename) and queued per file; a file that no longer parses is set aside as `.bad` (and reported)
+ * and the store starts over, so a hand edit gone wrong never blocks publishing.
  */
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -101,23 +101,34 @@ export function parseSchedule(input: unknown): z.ZodSafeParseResult<Schedule> {
 
 const isMissing = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 
-/** Reads and validates a JSON file: null when missing; a damaged file is renamed to `.bad`. */
-async function readJson<T>(path: string, parse: (input: unknown) => { success: boolean; data?: T }): Promise<T | null> {
+/** Told where a damaged file was set aside, so the server can log it. */
+export type OnDamaged = (setAsidePath: string) => void
+
+type JsonRead<T> = { readonly status: 'ok'; readonly data: T } | { readonly status: 'missing' } | { readonly status: 'damaged' }
+
+/** Reads and validates a JSON file. A damaged one is renamed to its own `.bad` file, never overwriting an older one. */
+async function readJson<T>(
+  path: string,
+  parse: (input: unknown) => { success: boolean; data?: T },
+  onDamaged: OnDamaged,
+): Promise<JsonRead<T>> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
   } catch (error: unknown) {
-    if (isMissing(error)) return null
+    if (isMissing(error)) return { status: 'missing' }
     throw error
   }
   try {
     const parsed = parse(JSON.parse(text))
-    if (parsed.success && parsed.data !== undefined) return parsed.data
+    if (parsed.success && parsed.data !== undefined) return { status: 'ok', data: parsed.data }
   } catch {
     // Not JSON: handled below like any other damaged file.
   }
-  await rename(path, `${path}.bad`)
-  return null
+  const setAside = `${path}.${Date.now()}-${randomBytes(3).toString('hex')}.bad`
+  await rename(path, setAside)
+  onDamaged(setAside)
+  return { status: 'damaged' }
 }
 
 async function writeJson(dir: string, path: string, value: unknown): Promise<void> {
@@ -132,9 +143,14 @@ async function writeJson(dir: string, path: string, value: unknown): Promise<voi
   }
 }
 
-export function fileLibraryStore(dir: string): LibraryStore {
+const ignoreDamaged: OnDamaged = () => {}
+
+export function fileLibraryStore(dir: string, onDamaged: OnDamaged = ignoreDamaged): LibraryStore {
   const path = join(dir, LIBRARY_FILE)
-  const load = async (): Promise<Library> => (await readJson(path, (input) => librarySchema.safeParse(input))) ?? EMPTY_LIBRARY
+  const load = async (): Promise<Library> => {
+    const read = await readJson(path, (input) => librarySchema.safeParse(input), onDamaged)
+    return read.status === 'ok' ? read.data : EMPTY_LIBRARY
+  }
   return {
     load: () => queued(path, load),
     update: (change) =>
@@ -146,10 +162,16 @@ export function fileLibraryStore(dir: string): LibraryStore {
   }
 }
 
-export function fileScheduleStore(dir: string): ScheduleStore {
+/** A missing calendar starts with the default; a damaged one too, but paused, so nothing goes out on slots nobody chose. */
+export function fileScheduleStore(dir: string, onDamaged: OnDamaged = ignoreDamaged): ScheduleStore {
   const path = join(dir, SCHEDULE_FILE)
+  const load = async (): Promise<Schedule> => {
+    const read = await readJson(path, parseSchedule, onDamaged)
+    if (read.status === 'ok') return read.data
+    return read.status === 'damaged' ? { ...DEFAULT_SCHEDULE, paused: true } : DEFAULT_SCHEDULE
+  }
   return {
-    load: () => queued(path, async () => (await readJson(path, parseSchedule)) ?? DEFAULT_SCHEDULE),
+    load: () => queued(path, load),
     save: (schedule) => queued(path, () => writeJson(dir, path, schedule)),
   }
 }

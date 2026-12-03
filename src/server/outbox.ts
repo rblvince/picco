@@ -36,6 +36,7 @@ export function createOutbox(outputRoot: string, now: () => Date): Outbox {
 
   return {
     async sync(key) {
+      runDir(outputRoot, key.runId) // validates the id before any path is built from it
       if (existsSync(done(key))) return null
       const run = await getRun(outputRoot, key.runId)
       const clip = run.clips.find((c) => c.rank === key.rank)
@@ -54,8 +55,11 @@ export function createOutbox(outputRoot: string, now: () => Date): Outbox {
     },
 
     async posted(key) {
+      runDir(outputRoot, key.runId)
       if (!existsSync(waiting(key))) return
       await mkdir(join(outputRoot, POSTED_DIR), { recursive: true })
+      // A stale copy from an earlier post would make the rename fail after the library already says published.
+      await rm(done(key), { recursive: true, force: true })
       await rename(waiting(key), done(key))
     },
   }

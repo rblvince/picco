@@ -131,6 +131,20 @@ describe('scheduler', () => {
     expect(await entry(1)).toMatchObject({ state: 'failed' })
   })
 
+  it('in handoff mode, leaves a clip alone if it left the queue during the export', async () => {
+    await queueClips(1)
+    const handoff = async (key: ClipKey): Promise<string> => {
+      await library.update((current) => ({
+        ...current,
+        entries: current.entries.map((e) => (e.rank === key.rank ? { ...e, state: 'published' as const } : e)),
+      }))
+      return 'pronta'
+    }
+    const { scheduler } = setup({ handoff })
+    await expect(scheduler.sendNow({ runId: 'r1', rank: 1 })).rejects.toMatchObject({ status: 404 })
+    expect(await entry(1)).toMatchObject({ state: 'published' })
+  })
+
   it('sends one clip only, even after sleeping through several slots', async () => {
     await queueClips(1, 2, 3)
     const { scheduler, started } = setup()

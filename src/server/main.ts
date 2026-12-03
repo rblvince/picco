@@ -155,7 +155,7 @@ const app = createApp({
 // A failed recovery must not keep the server down: the interrupted sends simply stay "sending".
 await scheduler.recover().catch(logError)
 // Clips that passed «Monta» before the outbox existed (or while the server was down) get their export now.
-const waiting = (await libraryStores.store.load().catch(() => ({ entries: [] }))).entries.filter((e) => e.state === 'queued' || e.state === 'due')
+const waiting = (await libraryStores.store.load().catch((error: unknown) => (logError(error), { entries: [] }))).entries.filter((e) => e.state === 'queued' || e.state === 'due')
 for (const entry of waiting) await outbox.sync(entry).catch(logError)
 runScheduler(scheduler, SCHEDULER_TICK_MS, logError)
 

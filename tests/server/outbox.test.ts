@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -55,6 +55,18 @@ describe('outbox', () => {
     await outbox().posted(key)
     expect(existsSync(folder())).toBe(false)
     expect(existsSync(join(root, 'pubblicati', outboxFolder(key), 'video.mp4'))).toBe(true)
+  })
+
+  it('replaces a stale copy already in pubblicati when a clip is posted again', async () => {
+    await updateClipEdit(root, RUN, 1, { status: 'approved', subtitles: true })
+    await outbox().sync(key)
+    const stale = join(root, 'pubblicati', outboxFolder(key))
+    await mkdir(stale, { recursive: true })
+    await writeFile(join(stale, 'old.txt'), 'old')
+    await outbox().posted(key)
+    expect(existsSync(folder())).toBe(false)
+    expect(existsSync(join(stale, 'video.mp4'))).toBe(true)
+    expect(existsSync(join(stale, 'old.txt'))).toBe(false)
   })
 
   it('never touches a clip already posted', async () => {

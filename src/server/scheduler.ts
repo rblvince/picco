@@ -87,10 +87,11 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const caption = await handoff(key)
     if (caption === null) throw new Error('Esportazione in da-pubblicare non riuscita: la clip non è pronta')
     const sentAt = deps.now().toISOString()
-    const saved = await deps.library.update((current) => ({
-      ...current,
-      entries: updateEntry(current.entries, key, { state: 'due', sentAt, caption, publishId: null, error: null }),
-    }))
+    // Re-checked inside the update: the clip may have been sent, published or un-approved during the export.
+    const saved = await deps.library.update((current) => {
+      if (!queue(current.entries).some((e) => sameClip(e, key))) throw notQueued(key)
+      return { ...current, entries: updateEntry(current.entries, key, { state: 'due', sentAt, caption, publishId: null, error: null }) }
+    })
     const entry = saved.entries.find((e) => sameClip(e, key))
     if (!entry) throw notQueued(key)
     return entry

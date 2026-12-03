@@ -168,7 +168,11 @@ export function fileScheduleStore(dir: string, onDamaged: OnDamaged = ignoreDama
   const load = async (): Promise<Schedule> => {
     const read = await readJson(path, parseSchedule, onDamaged)
     if (read.status === 'ok') return read.data
-    return read.status === 'damaged' ? { ...DEFAULT_SCHEDULE, paused: true } : DEFAULT_SCHEDULE
+    if (read.status === 'missing') return DEFAULT_SCHEDULE
+    // Written back so the pause survives the next load instead of falling to the unpaused default.
+    const paused = { ...DEFAULT_SCHEDULE, paused: true }
+    await writeJson(dir, path, paused)
+    return paused
   }
   return {
     load: () => queued(path, load),

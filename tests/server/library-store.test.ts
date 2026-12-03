@@ -127,4 +127,13 @@ describe('fileScheduleStore', () => {
     const [bad] = (await readdir(dir)).filter((name) => name.endsWith('.bad'))
     expect(await readFile(join(dir, bad ?? 'missing'), 'utf8')).toContain('nope')
   })
+
+  it('stays paused on every later load after a damaged calendar', async () => {
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'schedule.json'), '{broken')
+    const store = fileScheduleStore(dir)
+    await store.load()
+    expect(await store.load()).toEqual({ ...DEFAULT_SCHEDULE, paused: true })
+    expect(await fileScheduleStore(dir).load()).toEqual({ ...DEFAULT_SCHEDULE, paused: true })
+  })
 })

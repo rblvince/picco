@@ -1,5 +1,6 @@
 import type { PublishJob, RunClip } from '../lib/api.ts'
 import { formatClock } from '../lib/format.ts'
+import { REJECT_REASON_LABELS } from '../lib/labels.ts'
 import { clipHref } from '../lib/route.ts'
 import { clipFlags, type ClipFlags } from '../lib/workflow.ts'
 
@@ -31,7 +32,7 @@ export function ClipRail({ runId, clips, jobs, selected }: ClipRailProps) {
               <a
                 href={clipHref(runId, clip.rank)}
                 aria-current={active ? 'page' : undefined}
-                aria-label={`Clip ${clip.rank}, ${formatClock(clip.peakAt)}${done.length ? `: ${done.join(', ')}` : ''}${clip.status === 'rejected' ? ', scartata' : ''}`}
+                aria-label={`Clip ${clip.rank}, ${formatClock(clip.peakAt)}${done.length ? `: ${done.join(', ')}` : ''}${clip.status === 'rejected' ? `, scartata${clip.reasons.length ? `: ${clip.reasons.map((r) => REJECT_REASON_LABELS[r].toLowerCase()).join(', ')}` : ''}` : ''}`}
                 className={`grid w-44 grid-cols-[auto_1fr] items-center gap-x-3 rounded-[4px] px-3 py-2.5 transition-colors lg:w-full ${
                   active ? 'bg-sign text-sign-ink' : 'bg-hall-2 text-ink hover:bg-hall-3'
                 } ${clip.status === 'rejected' && !active ? 'opacity-55' : ''}`}

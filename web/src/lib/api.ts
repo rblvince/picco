@@ -1,3 +1,4 @@
+import type { RejectReason } from '../../../src/core/reject-reasons.ts'
 import type { ClipProject } from '../../../src/core/edl/types.ts'
 import type { Schedule } from '../../../src/core/calendar.ts'
 import type { LibraryEntry } from '../../../src/core/library.ts'
@@ -77,6 +78,9 @@ export const api = {
   getRun: (id: string) => request<RunDetail>(run(id)),
   setStatus: (id: string, rank: number, status: ClipStatus) =>
     request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { status }),
+  /** Tags a rejected clip with why it was turned down; an empty list clears the reasons. */
+  setReasons: (id: string, rank: number, reasons: readonly RejectReason[]) =>
+    request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { status: 'rejected', reasons }),
   /** null restores the default caption. */
   setCaption: (id: string, rank: number, caption: string | null) =>
     request<RunClip>(`${run(id)}/clips/${rank}`, 'PATCH', { caption }),

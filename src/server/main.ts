@@ -8,6 +8,8 @@ import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator } from '../infra/gemini-ca
 import { createApp } from './app.ts'
 import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
+import { createTaste } from './taste.ts'
+import { measureRun } from './taste-measure.ts'
 import type { LibraryFeature } from './library-routes.ts'
 import { fileLibraryStore, fileScheduleStore } from './library-store.ts'
 import { createOutbox } from './outbox.ts'
@@ -150,6 +152,11 @@ const app = createApp({
   ...(tiktok && { tiktok }),
   ...(captions && { captions: captions.writer }),
   library,
+  taste: createTaste({
+    outputRoot,
+    measure: (runId) => measureRun(outputRoot, runId, { ffmpeg: bins.ffmpeg, run: encode, subtitles, transcribe }, now),
+    logError,
+  }),
 })
 
 // A failed recovery must not keep the server down: the interrupted sends simply stay "sending".

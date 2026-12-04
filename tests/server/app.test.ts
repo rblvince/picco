@@ -71,6 +71,29 @@ describe('HTTP API', () => {
     await request(app()).patch('/api/runs/run1/clips/1').send({}).expect(400)
   })
 
+  it('records why a clip was rejected, and forgets it when the clip is approved again', async () => {
+    const rejected = await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'rejected', reasons: ['nothing-happens', 'weak-audio'] }).expect(200)
+    expect(rejected.body.data.reasons).toEqual(['nothing-happens', 'weak-audio'])
+    const approved = await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'approved' }).expect(200)
+    expect(approved.body.data.reasons).toEqual([])
+  })
+
+  it('keeps the reasons when only the caption changes', async () => {
+    await request(app()).patch('/api/runs/run1/clips/1').send({ status: 'rejected', reasons: ['duplicate'] }).expect(200)
+    const res = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'x' }).expect(200)
+    expect(res.body.data.reasons).toEqual(['duplicate'])
+  })
+
+  it('validates reject reasons', async () => {
+    const clip = '/api/runs/run1/clips/1'
+    await request(app()).patch(clip).send({ status: 'approved', reasons: ['duplicate'] }).expect(400)
+    await request(app()).patch(clip).send({ reasons: ['duplicate'] }).expect(400)
+    await request(app()).patch(clip).send({ status: 'rejected', reasons: ['boring'] }).expect(400)
+    await request(app()).patch(clip).send({ status: 'rejected', reasons: ['other', 'duplicate', 'off-topic', 'bad-video'] }).expect(400)
+    const plain = await request(app()).patch(clip).send({ status: 'rejected' }).expect(200)
+    expect(plain.body.data.reasons).toEqual([])
+  })
+
   it('saves an edited caption, and clears it back to the default with null', async () => {
     const saved = await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'Che momento\n#twitchitalia' }).expect(200)
     expect(saved.body.data.caption).toBe('Che momento\n#twitchitalia')

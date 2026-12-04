@@ -8,7 +8,8 @@ import { HttpError } from './errors.ts'
 import { type LibraryFeature, libraryRouter, syncApproval } from './library-routes.ts'
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
-import { getRun, listRuns, mediaPath, updateClipEdit } from './runs.ts'
+import { getRun, listRuns, mediaPath, readAnalysis, updateClipEdit } from './runs.ts'
+import type { TasteFeature } from './taste.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 import type { ProjectPreviewRequest } from './project-render.ts'
 import {
@@ -61,6 +62,8 @@ export interface AppDeps {
   readonly tiktok?: TikTokFeature
   /** Clip library and publishing calendar; omitted, its routes answer 503 and approval does not queue. */
   readonly library?: LibraryFeature
+  /** Taste measurements and dataset; omitted, its routes answer 503. */
+  readonly taste?: TasteFeature
 }
 
 /** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
@@ -159,10 +162,28 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     ok(res, { ...run, clips })
   })
 
+  const taste = (): TasteFeature => {
+    if (!deps.taste) throw new HttpError(503, 'Taste measurements unavailable')
+    return deps.taste
+  }
+  api.post('/runs/:id/measure', async (req, res) => {
+    const feature = taste()
+    await readAnalysis(root, req.params.id) // 400 for a bad id, 404 for a missing run
+    ok(res, feature.start(req.params.id), 202)
+  })
+  api.get('/runs/:id/measure', (req, res) => {
+    const status = taste().status(req.params.id)
+    if (!status) throw new HttpError(404, `Run ${req.params.id} has not been measured since the server started`)
+    ok(res, status)
+  })
+  api.get('/taste/dataset', async (_req, res) => ok(res, await taste().dataset()))
+
   api.patch('/runs/:id/clips/:rank', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
-    const { status, caption } = reviewBodySchema.parse(req.body)
-    const clip = await updateClipEdit(root, req.params.id, rank, { ...(status && { status }), ...(caption !== undefined && { caption }) })
+    const { status, caption, reasons } = reviewBodySchema.parse(req.body)
+    // A new decision replaces the old reasons: none unless this rejection gives some.
+    const decision = status && { status, reasons: reasons ?? [] }
+    const clip = await updateClipEdit(root, req.params.id, rank, { ...decision, ...(caption !== undefined && { caption }) })
     if (status && deps.library) await syncApproval(deps.library, { runId: req.params.id, rank }, status)
     if (status || caption !== undefined) await refreshOutbox(req.params.id, rank)
     ok(res, clip)

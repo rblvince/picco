@@ -1,3 +1,4 @@
+import type { RejectReason } from '../../../src/core/reject-reasons.ts'
 import type { ClipStatus, LayoutInput } from './api.ts'
 import type { Region } from './region.ts'
 
@@ -47,3 +48,13 @@ export const STATUS_LABELS: Record<ClipStatus, string> = {
 
 /** Mirrors MIN_CLIP_SECONDS on the server (src/server/render.ts). */
 export const MIN_CLIP_SECONDS = 5
+
+export const REJECT_REASON_LABELS: Record<RejectReason, string> = {
+  'nothing-happens': 'Non succede niente',
+  'missing-context': 'Manca il contesto',
+  'weak-audio': 'Audio debole',
+  duplicate: 'Doppione',
+  'off-topic': 'Fuori tema',
+  'bad-video': 'Video rovinato',
+  other: 'Altro',
+}

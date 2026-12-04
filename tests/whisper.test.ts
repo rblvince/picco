@@ -7,7 +7,7 @@ import { extractAudioArgs, transcribeClip, whisperArgs } from '../src/infra/whis
 describe('extractAudioArgs', () => {
   it('extracts 16 kHz mono PCM, the input whisper.cpp expects', () => {
     expect(extractAudioArgs('/runs/r/clip-01.source.mp4', '/runs/r/clip-01.wav')).toEqual([
-      '-hide_banner', '-y', '-i', '/runs/r/clip-01.source.mp4',
+      '-hide_banner', '-nostdin', '-y', '-i', '/runs/r/clip-01.source.mp4',
       '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '/runs/r/clip-01.wav',
     ])
   })

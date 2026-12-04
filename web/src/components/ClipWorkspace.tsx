@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, mediaUrl, type PublishJob, type RunClip } from '../lib/api.ts'
 import type { ChatActivity } from '../lib/editor/timeline.ts'
-import { clipFlags, currentStep, shortcut, stepAvailable, type Step } from '../lib/workflow.ts'
+import { clipFlags, currentStep, shortcut, stepAvailable, toggleReason, type Step } from '../lib/workflow.ts'
+import { REJECT_REASONS, type RejectReason } from '../../../src/core/reject-reasons.ts'
 import { ReviewStep, StepNav } from './ClipSteps.tsx'
 import { EditorShell } from './editor/EditorShell.tsx'
 import { Icon } from './icons.tsx'
@@ -38,6 +39,24 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  /** Set synchronously, so two quick key presses cannot both pass before `busy` re-renders. */
+  const inFlight = useRef(false)
+
+  /** Runs one save at a time and surfaces its error. */
+  const save = async (request: () => Promise<RunClip>) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      onChange(await request())
+    } catch (failure: unknown) {
+      setError(errorMessage(failure))
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }
 
   const rendering = clip.rendering === true
   const locked = busy || rendering
@@ -48,18 +67,14 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
 
   /** Review decisions stay possible while a render runs, as before the redesign. */
   const setStatus = async (status: 'approved' | 'rejected', toggle: boolean) => {
-    if (busy) return
     const next = clip.status === status ? (toggle ? 'pending' : null) : status
-    if (next === null) return
-    setBusy(true)
-    setError(null)
-    try {
-      onChange(await api.setStatus(runId, clip.rank, next))
-    } catch (reason: unknown) {
-      setError(errorMessage(reason))
-    } finally {
-      setBusy(false)
-    }
+    if (next !== null) await save(() => api.setStatus(runId, clip.rank, next))
+  }
+
+  /** Reasons only label a rejection; picking one again drops it. */
+  const setReason = async (reason: RejectReason) => {
+    if (clip.status !== 'rejected') return
+    await save(() => api.setReasons(runId, clip.rank, toggleReason(clip.reasons, reason)))
   }
 
   /** Switching clips remounts this workspace; keep keyboard focus inside it instead of dropping to the page. */
@@ -73,8 +88,9 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
   }
 
   // Latest handlers for the window listener, which subscribes once per clip.
-  const keys = useRef({ onPrev, onNext, setStatus })
-  keys.current = { onPrev, onNext, setStatus }
+  const rejected = clip.status === 'rejected'
+  const keys = useRef({ onPrev, onNext, setStatus, setReason, rejected })
+  keys.current = { onPrev, onNext, setStatus, setReason, rejected }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -82,10 +98,13 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
       const action = shortcut(event.key)
       if (!action) return
       const k = keys.current
+      // Digits only mean something on a rejected clip; elsewhere they stay with the browser.
+      if (action.kind === 'reason' && !k.rejected) return
       if ((action.kind === 'next' || action.kind === 'prev') && event.repeat) return
       if (action.kind === 'next') k.onNext?.()
       else if (action.kind === 'prev') k.onPrev?.()
       else if (action.kind === 'approve') void k.setStatus('approved', false)
+      else if (action.kind === 'reason') void k.setReason(action.reason)
       else void k.setStatus('rejected', false)
       event.preventDefault()
     }
@@ -154,6 +173,7 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
               busy={locked}
               rendering={rendering}
               onStatus={(status) => void setStatus(status, true)}
+              onReason={(reason) => void setReason(reason)}
               onNext={() => goToStep(currentStep(clip) === 'review' ? 'trim' : currentStep(clip))}
             />
           )}
@@ -171,7 +191,7 @@ export function ClipWorkspace({ runId, streamer, clip, total, job, onChange, onJ
         {error && <ErrorNote>{error}</ErrorNote>}
         <p className="hidden items-center gap-2 text-xs text-ink-3 lg:flex">
           <Icon name="keyboard" className="size-3.5" />
-          <Kbd>J</Kbd>/<Kbd>K</Kbd> clip · <Kbd>A</Kbd> approva · <Kbd>X</Kbd> scarta
+          <Kbd>J</Kbd>/<Kbd>K</Kbd> clip · <Kbd>A</Kbd> approva · <Kbd>X</Kbd> scarta · <Kbd>1</Kbd>–<Kbd>{REJECT_REASONS.length}</Kbd> motivo
         </p>
       </section>
     </div>

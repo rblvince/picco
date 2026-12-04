@@ -7,7 +7,7 @@ const SAMPLE_RATE = '16000'
 
 /** ffmpeg args that extract the 16 kHz mono PCM audio whisper.cpp expects. */
 export function extractAudioArgs(inputPath: string, wavPath: string): string[] {
-  return ['-hide_banner', '-y', '-i', inputPath, '-vn', '-ac', '1', '-ar', SAMPLE_RATE, '-c:a', 'pcm_s16le', wavPath]
+  return ['-hide_banner', '-nostdin', '-y', '-i', inputPath, '-vn', '-ac', '1', '-ar', SAMPLE_RATE, '-c:a', 'pcm_s16le', wavPath]
 }
 
 export interface WhisperJob {

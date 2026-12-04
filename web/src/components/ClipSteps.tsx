@@ -1,6 +1,7 @@
 import type { RunClip } from '../lib/api.ts'
 import { formatClock, formatPrecise } from '../lib/format.ts'
-import { LAYOUT_LABELS } from '../lib/labels.ts'
+import { MAX_REJECT_REASONS, REJECT_REASONS, type RejectReason } from '../../../src/core/reject-reasons.ts'
+import { LAYOUT_LABELS, REJECT_REASON_LABELS } from '../lib/labels.ts'
 import { stepAvailable, STEPS, type ClipFlags, type Step } from '../lib/workflow.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Button, Kbd } from './ui.tsx'
@@ -56,10 +57,11 @@ interface ReviewStepProps {
   readonly busy: boolean
   readonly rendering: boolean
   readonly onStatus: (status: 'approved' | 'rejected') => void
+  readonly onReason: (reason: RejectReason) => void
   readonly onNext: () => void
 }
 
-export function ReviewStep({ clip, busy, rendering, onStatus, onNext }: ReviewStepProps) {
+export function ReviewStep({ clip, busy, rendering, onStatus, onReason, onNext }: ReviewStepProps) {
   const approved = clip.status === 'approved'
   const facts: readonly (readonly [string, string])[] = [
     ['Hype', clip.score.toFixed(1)],
@@ -89,6 +91,7 @@ export function ReviewStep({ clip, busy, rendering, onStatus, onNext }: ReviewSt
           <Kbd>X</Kbd>
         </Button>
       </div>
+      {clip.status === 'rejected' && <ReasonChips selected={clip.reasons} busy={busy} onReason={onReason} />}
       {rendering && (
         <p aria-live="polite" className="text-sm text-info">
           Render in corso: la clip si aggiorna da sola quando ha finito.
@@ -105,5 +108,48 @@ export function ReviewStep({ clip, busy, rendering, onStatus, onNext }: ReviewSt
         <p className="text-sm text-ink-2">Approvi la clip per passare al ritaglio e alla pubblicazione.</p>
       )}
     </div>
+  )
+}
+
+interface ReasonChipsProps {
+  readonly selected: readonly RejectReason[]
+  readonly busy: boolean
+  readonly onReason: (reason: RejectReason) => void
+}
+
+/** Optional labels for a rejection, so Picco can learn what the user skips. */
+function ReasonChips({ selected, busy, onReason }: ReasonChipsProps) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-xs text-ink-3">
+        Perché? (facoltativo, fino a {MAX_REJECT_REASONS}: un motivo in più sostituisce il più vecchio)
+      </legend>
+      <div className="flex flex-wrap gap-1.5">
+        {REJECT_REASONS.map((reason, index) => {
+          const on = selected.includes(reason)
+          return (
+            <button
+              key={reason}
+              type="button"
+              aria-pressed={on}
+              // aria-disabled, not disabled: a disabled button loses keyboard focus while the save runs.
+              aria-disabled={busy}
+              aria-keyshortcuts={String(index + 1)}
+              onClick={() => {
+                if (!busy) onReason(reason)
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 text-sm transition-colors aria-disabled:opacity-50 ${
+                on ? 'border-stop bg-stop/15 text-ink' : 'border-line text-ink-2 hover:border-ink-3 hover:text-ink'
+              }`}
+            >
+              <span aria-hidden="true">
+                <Kbd>{index + 1}</Kbd>
+              </span>
+              {REJECT_REASON_LABELS[reason]}
+            </button>
+          )
+        })}
+      </div>
+    </fieldset>
   )
 }

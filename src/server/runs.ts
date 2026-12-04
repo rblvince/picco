@@ -7,7 +7,8 @@ import type { Bucket, Peak } from '../core/types.ts'
 import type { Layout } from '../infra/vertical.ts'
 import { MAX_CAPTION_LENGTH } from '../core/caption.ts'
 import { HttpError } from './errors.ts'
-import { clipStatusSchema, layoutSchema, type ClipStatus } from './schemas.ts'
+import { clipStatusSchema, layoutSchema, rejectReasonsSchema, type ClipStatus } from './schemas.ts'
+import type { RejectReason } from '../core/reject-reasons.ts'
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 const MEDIA_FILE = /^clip-\d{2}(\.source)?\.mp4$/
@@ -33,7 +34,7 @@ const analysisSchema = z.object({
     }),
   ),
 })
-type Analysis = z.infer<typeof analysisSchema>
+export type Analysis = z.infer<typeof analysisSchema>
 
 const clipEditSchema = z.object({
   status: clipStatusSchema.optional(),
@@ -44,6 +45,8 @@ const clipEditSchema = z.object({
   cuts: z.array(z.object({ start: z.number(), end: z.number() })).optional(),
   /** null restores the default caption. */
   caption: z.string().max(MAX_CAPTION_LENGTH).nullable().optional(),
+  /** Why the clip was rejected; only meaningful while the status is rejected. */
+  reasons: rejectReasonsSchema.optional(),
 })
 export type ClipEdit = z.infer<typeof clipEditSchema>
 
@@ -78,6 +81,8 @@ export interface RunClip {
   readonly cuts: readonly Span[]
   /** Caption saved for TikTok, null when the default one is used. */
   readonly caption: string | null
+  /** Why the clip was rejected, empty unless it is. */
+  readonly reasons: readonly RejectReason[]
   /** Basename of the clip to publish, null when the run was analysis-only. */
   readonly file: string | null
   /** Basename of the horizontal cut used for re-rendering. */
@@ -119,6 +124,11 @@ async function loadAnalysis(dir: string, id: string): Promise<Analysis> {
   return readJson(path, analysisSchema, `analysis of run ${id}`)
 }
 
+/** The analysis alone, without the review: all that taste measurement is allowed to see. */
+export function readAnalysis(root: string, id: string): Promise<Analysis> {
+  return loadAnalysis(runDir(root, id), id)
+}
+
 async function loadReview(dir: string, id: string): Promise<Review> {
   const path = join(dir, REVIEW_FILE)
   if (!existsSync(path)) return { clips: {} }
@@ -152,6 +162,7 @@ async function toRunClip(dir: string, clip: Analysis['clips'][number], runLayout
     subtitles: edit?.subtitles ?? false,
     cuts: edit?.cuts ?? [],
     caption: edit?.caption ?? null,
+    reasons: edit?.status === 'rejected' ? (edit.reasons ?? []) : [],
     file,
     sourceFile,
     version: file ? await mtime(join(dir, file)) : 0,

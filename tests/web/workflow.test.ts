@@ -10,6 +10,7 @@ import {
   runProgress,
   shortcut,
   stepAvailable,
+  toggleReason,
 } from '../../web/src/lib/workflow.ts'
 
 const clip = (overrides: Partial<RunClip> = {}): RunClip => ({
@@ -25,6 +26,7 @@ const clip = (overrides: Partial<RunClip> = {}): RunClip => ({
   subtitles: false,
   cuts: [],
   caption: null,
+  reasons: [],
   file: 'clip-01.mp4',
   sourceFile: 'source-01.mp4',
   version: 1,
@@ -156,5 +158,23 @@ describe('shortcut', () => {
     expect(shortcut('q')).toBeNull()
     expect(shortcut('ArrowLeft')).toBeNull()
     expect(shortcut('ArrowRight')).toBeNull()
+  })
+
+  it('maps 1–7 to the reject reasons, in chip order', () => {
+    expect(shortcut('1')).toEqual({ kind: 'reason', reason: 'nothing-happens' })
+    expect(shortcut('7')).toEqual({ kind: 'reason', reason: 'other' })
+    expect(shortcut('0')).toBeNull()
+    expect(shortcut('8')).toBeNull()
+  })
+})
+
+describe('toggleReason', () => {
+  it('adds a reason, and removes it when chosen again', () => {
+    expect(toggleReason([], 'duplicate')).toEqual(['duplicate'])
+    expect(toggleReason(['duplicate', 'weak-audio'], 'duplicate')).toEqual(['weak-audio'])
+  })
+
+  it('keeps at most three, dropping the oldest', () => {
+    expect(toggleReason(['duplicate', 'weak-audio', 'off-topic'], 'other')).toEqual(['weak-audio', 'off-topic', 'other'])
   })
 })

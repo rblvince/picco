@@ -1,3 +1,4 @@
+import { MAX_REJECT_REASONS, REJECT_REASONS, type RejectReason } from '../../../src/core/reject-reasons.ts'
 import type { PublishJob, RunClip } from './api.ts'
 
 /** The four status lights shown for every clip in the rail. */
@@ -65,7 +66,15 @@ export function runProgress(clips: readonly RunClip[], jobs: Readonly<Record<num
   }
 }
 
-export type Shortcut = { readonly kind: 'next' | 'prev' | 'approve' | 'reject' }
+export type Shortcut =
+  | { readonly kind: 'next' | 'prev' | 'approve' | 'reject' }
+  | { readonly kind: 'reason'; readonly reason: RejectReason }
+
+/** Picks a reason, or drops it if already chosen; past the limit the oldest one goes. */
+export function toggleReason(reasons: readonly RejectReason[], reason: RejectReason): RejectReason[] {
+  if (reasons.includes(reason)) return reasons.filter((r) => r !== reason)
+  return [...reasons, reason].slice(-MAX_REJECT_REASONS)
+}
 
 /** Review keys: J/K move between clips, A approves, X discards. Trimming has its own keys in the editor. */
 export function shortcut(key: string): Shortcut | null {
@@ -78,7 +87,10 @@ export function shortcut(key: string): Shortcut | null {
       return { kind: 'approve' }
     case 'x':
       return { kind: 'reject' }
-    default:
-      return null
+    default: {
+      // 1–7 tag a rejected clip with a reason, in chip order.
+      const reason = /^[1-9]$/.test(key) ? REJECT_REASONS[Number(key) - 1] : undefined
+      return reason ? { kind: 'reason', reason } : null
+    }
   }
 }

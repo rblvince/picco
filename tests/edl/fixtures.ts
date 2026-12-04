@@ -1,4 +1,5 @@
-import type { ClipProject, Layer, ShapeLayer, TextLayer, Transform, VideoLayer } from '../../src/core/edl/types.ts'
+import { segmentsFromCuts } from '../../src/core/edl/segments.ts'
+import type { ClipProject, Layer, ShapeLayer, Span, TextLayer, Transform, VideoLayer } from '../../src/core/edl/types.ts'
 
 /** Source covers VOD 100–160 s; the clip keeps 110–140 s. */
 export const SOURCE = { width: 1920, height: 1080, fps: 30, start: 100, end: 160 } as const
@@ -52,11 +53,10 @@ export const rectLayer = (id: string, overrides: Partial<ShapeLayer> = {}): Shap
 })
 
 export const makeProject = (layers: readonly Layer[] = [videoLayer('game')], overrides: Partial<ClipProject> = {}): ClipProject => ({
-  version: 1,
+  version: 2,
   revision: 0,
   source: SOURCE,
-  range: { start: 110, end: 140 },
-  cuts: [],
+  segments: [{ id: 's1', source: { start: 110, end: 140 } }],
   blades: [],
   layers,
   audio: { gainDb: 0, muted: false },
@@ -79,3 +79,11 @@ export function deepFreeze<T>(value: T): T {
   }
   return value
 }
+
+/** The v1 way of saying an edit: a range with cuts, as the segments it keeps (fixture default range 110–140). */
+export const cutsOf = (cuts: readonly Span[], range: Span = { start: 110, end: 140 }): Pick<ClipProject, 'segments'> => ({
+  segments: segmentsFromCuts(range, cuts),
+})
+
+/** One segment over `range`: the v1 range with no cuts. */
+export const rangeOf = (range: Span): Pick<ClipProject, 'segments'> => ({ segments: [{ id: 's1', source: range }] })

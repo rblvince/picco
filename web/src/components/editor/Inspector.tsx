@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { extentOf } from '../../../../src/core/edl/segments.ts'
 import { removeLayer, setAudio, setFinish, setKeyframeEase, setProperty, updateLayer } from '../../../../src/core/edl/ops.ts'
 import { MAX_GAIN_DB, MIN_GAIN_DB } from '../../../../src/core/edl/schema.ts'
 import { SHAPE_COLORS, TEXT_STYLES, type Box, type ClipProject, type Finish, type Layer, type ShapeLayer, type TextStyle } from '../../../../src/core/edl/types.ts'
@@ -192,13 +193,13 @@ function LayerFields({ layer, project, t, disabled, edit }: LayerProps) {
 
       <Group title="Visibilità">
         <p className="text-xs text-ink-3">
-          {layer.visible ? `Visibile da ${(layer.visible.start - project.range.start).toFixed(2)} s a ${(layer.visible.end - project.range.start).toFixed(2)} s` : 'Sempre visibile'}
+          {layer.visible ? `Visibile da ${(layer.visible.start - extentOf(project).start).toFixed(2)} s a ${(layer.visible.end - extentOf(project).start).toFixed(2)} s` : 'Sempre visibile'}
         </p>
         <div className="flex flex-wrap gap-1.5">
-          <VisibleButton disabled={disabled} onClick={() => edit((p) => setVisible(p, layer.id, { start: t, end: layer.visible?.end ?? p.range.end }))}>
+          <VisibleButton disabled={disabled} onClick={() => edit((p) => setVisible(p, layer.id, { start: t, end: layer.visible?.end ?? extentOf(p).end }))}>
             Da qui
           </VisibleButton>
-          <VisibleButton disabled={disabled} onClick={() => edit((p) => setVisible(p, layer.id, { start: layer.visible?.start ?? p.range.start, end: t }))}>
+          <VisibleButton disabled={disabled} onClick={() => edit((p) => setVisible(p, layer.id, { start: layer.visible?.start ?? extentOf(p).start, end: t }))}>
             Fino a qui
           </VisibleButton>
           <VisibleButton disabled={disabled || layer.visible === null} onClick={() => edit((p) => setVisible(p, layer.id, null))}>

@@ -8,7 +8,7 @@ import type { ClipProject } from '../../src/core/edl/types.ts'
 import type { CommandResult } from '../../src/infra/process.ts'
 import { previewProject, renderProject } from '../../src/server/project-render.ts'
 import { getRun, type RunClip } from '../../src/server/runs.ts'
-import { textLayer } from '../edl/fixtures.ts'
+import { cutsOf, textLayer } from '../edl/fixtures.ts'
 import { makeRun, writeOutputs } from './helpers.ts'
 
 const SOURCE = { width: 1920, height: 1080, fps: 30 }
@@ -60,7 +60,7 @@ describe('project renders', () => {
       const range = { start: clip.sourceStart + 2, end: clip.sourceEnd - 2 }
       const cuts = [{ start: range.start + 4, end: range.start + 5 }]
 
-      const updated = await renderProject(root, 'run1', 1, projectOf({ range, cuts }), deps)
+      const updated = await renderProject(root, 'run1', 1, projectOf(cutsOf(cuts, range)), deps)
 
       expect(calls).toHaveLength(1)
       const { args } = calls[0]!

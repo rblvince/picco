@@ -4,7 +4,7 @@
  * input, and it passes through sanitizeAssText; every other token is a number formatted here.
  */
 import { dialogue, PICCO_YELLOW_BGR, rect, sanitizeAssText } from '../ass.ts'
-import { fadesOf, keptSpansOf, OUTPUT_FRAME, outputAt, outputDuration, valueAt } from './evaluate.ts'
+import { fadesOf, keptSpansOf, OUTPUT_FRAME, outputAt, outputDuration, outputSpansOf, valueAt } from './evaluate.ts'
 import type { Animatable, ClipProject, Keyframe, Seconds, ShapeLayer, Span, TextLayer } from './types.ts'
 
 /** Above the karaoke (0), below the signature (2+). */
@@ -29,11 +29,13 @@ const round2 = (value: number): number => Number(value.toFixed(2))
 const constant = (value: Animatable): number => valueAt(value, 0)
 const moving = (value: Animatable): value is readonly Keyframe[] => typeof value !== 'number' && value.length > 1
 
-/** The layer's visible stretch in output time, or null when cuts or the range leave nothing of it. */
-function windowOf(project: ClipProject, spans: readonly Span[], visible: Span | null): Window | null {
-  const start = visible ? outputAt(spans, visible.start) : 0
-  const end = visible ? outputAt(spans, visible.end) : outputDuration(project)
-  return end - start >= MIN_LINE ? { start: round2(start), end } : null
+/**
+ * The layer's visible stretches in output time: one per showing (a repeated segment shows it again),
+ * none when the edit leaves nothing of it. Animation inside a repeat follows its first showing.
+ */
+function windowsOf(project: ClipProject, spans: readonly Span[], visible: Span | null): Window[] {
+  const windows = visible ? outputSpansOf(spans, visible) : [{ start: 0, end: outputDuration(project) }]
+  return windows.filter((w) => w.end - w.start >= MIN_LINE).map((w) => ({ start: round2(w.start), end: w.end }))
 }
 
 /** Milliseconds from the line start, as \move and \fade count them. */
@@ -69,9 +71,11 @@ function opacityTag(spans: readonly Span[], window: Window, opacity: Animatable)
   return `\\fade(255,0,255,${a},${b},${msInto(window, second.start)},${msInto(window, second.start + second.duration)})`
 }
 
-function textLine(project: ClipProject, spans: readonly Span[], layer: TextLayer): string | null {
-  const window = windowOf(project, spans, layer.visible)
-  if (!window) return null
+function textLines(project: ClipProject, spans: readonly Span[], layer: TextLayer): string[] {
+  return windowsOf(project, spans, layer.visible).map((window) => textLine(spans, layer, window))
+}
+
+function textLine(spans: readonly Span[], layer: TextLayer, window: Window): string {
   const { x, y, scale, rotation, opacity } = layer.transform
   const size = Math.round(constant(scale) * 100)
   const turn = round2(constant(rotation))
@@ -85,20 +89,18 @@ function textLine(project: ClipProject, spans: readonly Span[], layer: TextLayer
   return dialogue(ASS_LAYER, window.start, window.end, TEXT_STYLES[layer.style], `{${tags}}${sanitizeAssText(layer.text, layer.upper)}`)
 }
 
-function shapeLine(project: ClipProject, spans: readonly Span[], layer: ShapeLayer): string | null {
-  const window = windowOf(project, spans, layer.visible)
-  if (!window) return null
+function shapeLines(project: ClipProject, spans: readonly Span[], layer: ShapeLayer): string[] {
   const { x, y, width, height } = layer.box
   const tags = `\\an7\\pos(${round2(x)},${round2(y)})\\bord0\\shad0\\c&H${SHAPE_BGR[layer.color]}&\\p1`
-  return dialogue(ASS_LAYER, window.start, window.end, TEXT_STYLES.plain, `{${tags}}${rect(round2(width), round2(height))}`)
+  return windowsOf(project, spans, layer.visible).map((window) =>
+    dialogue(ASS_LAYER, window.start, window.end, TEXT_STYLES.plain, `{${tags}}${rect(round2(width), round2(height))}`),
+  )
 }
 
 /** One Dialogue line per visible text or shape, in project order; video layers live in the filtergraph. */
 export function layerLines(project: ClipProject): string[] {
   const spans = keptSpansOf(project)
-  return project.layers.flatMap((layer) => {
-    const line =
-      layer.kind === 'text' ? textLine(project, spans, layer) : layer.kind === 'rect' ? shapeLine(project, spans, layer) : null
-    return line === null ? [] : [line]
-  })
+  return project.layers.flatMap((layer) =>
+    layer.kind === 'text' ? textLines(project, spans, layer) : layer.kind === 'rect' ? shapeLines(project, spans, layer) : [],
+  )
 }

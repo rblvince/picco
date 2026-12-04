@@ -107,8 +107,14 @@ export interface Finish {
   readonly hookSlot: HookSlot
 }
 
+/** One shot of the edit: a stretch of VOD time, played in list order (spec M1). */
+export interface Segment {
+  readonly id: string
+  readonly source: Span
+}
+
 export interface ClipProject {
-  readonly version: 1
+  readonly version: 2
   /** Bumped on every save; a stale revision is refused. */
   readonly revision: number
   readonly source: {
@@ -119,10 +125,8 @@ export interface ClipProject {
     readonly start: Seconds
     readonly end: Seconds
   }
-  /** Trimmed range, VOD seconds. */
-  readonly range: Span
-  /** Removed parts (ripple delete), VOD seconds. */
-  readonly cuts: readonly Span[]
+  /** The edit, in playback order; a segment may come before an earlier one or repeat (cold open). */
+  readonly segments: readonly Segment[]
   /** Blade points not yet turned into a cut, sorted. */
   readonly blades: readonly Seconds[]
   /** Bottom to top. */

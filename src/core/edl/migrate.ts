@@ -3,9 +3,11 @@
  * the editor and the legacy render goes through the same EDL compiler (A7).
  * The sizes are the legacy constants; this module is now their only home.
  */
-import { keptSpans } from '../cuts.ts'
 import type { Layout, Region } from '../../infra/vertical.ts'
 import { outputAt } from './evaluate.ts'
+import { segmentsFromCuts } from './segments.ts'
+
+export { upgradeProject } from './segments.ts'
 import type { Animatable, BackdropLayer, ClipProject, HookSlot, Layer, Seconds, Size, Span, VideoLayer } from './types.ts'
 
 /** What migration needs of a stored clip; RunClip satisfies it. */
@@ -136,13 +138,13 @@ function layersOf(layout: Layout, source: SourceVideo, spans: readonly Span[], r
 /** A legacy clip and its format as an unsaved EDL project (revision 0). */
 export function migrateLegacy(layout: Layout, clip: LegacyClip, source: SourceVideo): ClipProject {
   const range = { start: clip.start, end: clip.end }
-  const spans = keptSpans(range.start, range.end, clip.cuts)
+  const segments = segmentsFromCuts(range, clip.cuts)
+  const spans = segments.map((segment) => segment.source)
   return {
-    version: 1,
+    version: 2,
     revision: 0,
     source: { width: source.width, height: source.height, fps: source.fps, start: clip.sourceStart, end: clip.sourceEnd },
-    range,
-    cuts: clip.cuts.map((cut) => ({ start: cut.start, end: cut.end })),
+    segments,
     blades: [],
     layers: layersOf(layout, source, spans, range),
     audio: { gainDb: 0, muted: false },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseLayout, parseRegion, projectArgs, projectPreviewArgs } from '../src/infra/vertical.ts'
-import { makeProject, videoLayer } from './edl/fixtures.ts'
+import { cutsOf, makeProject, rangeOf, videoLayer } from './edl/fixtures.ts'
 
 describe('parseRegion', () => {
   it('parses x,y,w,h fractions of the frame', () => {
@@ -100,7 +100,7 @@ describe('projectArgs: loop ending', () => {
   })
 
   it('refuses a clip too short to loop', () => {
-    const short = makeProject(undefined, { range: { start: 110, end: 110.5 }, finish: looped.finish })
+    const short = makeProject(undefined, { ...rangeOf({ start: 110, end: 110.5 }), finish: looped.finish })
     expect(() => projectArgs('in.mp4', short, 'out.mp4')).toThrow(/loop/i)
   })
 })
@@ -120,7 +120,7 @@ describe('projectArgs: audio and burned script', () => {
   })
 
   it('finishes the joined audio inside the graph when the clip has cuts', () => {
-    const cut = makeProject(undefined, { cuts: [{ start: 120, end: 124 }] })
+    const cut = makeProject(undefined, cutsOf([{ start: 120, end: 124 }]))
     const args = projectArgs('in.mp4', cut, 'out.mp4')
     expect(graphOf(args)).toMatch(/\[cuta\]volume=0\.00dB,loudnorm=I=-14:TP=-1\.5:LRA=11,afade=t=in:d=0\.080,afade=t=out:st=25\.700:d=0\.300\[a\]$/)
     expect(args).not.toContain('0:a?')
@@ -140,7 +140,7 @@ describe('projectArgs', () => {
   })
 
   it('joins the kept parts first when the project has cuts, and reads the picture from them', () => {
-    const cut = { ...project, cuts: [{ start: 115, end: 120 }] }
+    const cut = { ...project, ...cutsOf([{ start: 115, end: 120 }]) }
     const args = projectArgs('/in/src.mp4', cut, '/out/clip.mp4')
     const graph = args[args.indexOf('-filter_complex') + 1] ?? ''
     expect(graph).toContain('[0:v]trim=start=0.000:end=5.000')
@@ -170,7 +170,7 @@ describe('projectArgs', () => {
 
 describe('projectPreviewArgs', () => {
   it('renders one frame of the project frozen at the output second, seeking the source there', () => {
-    const project = makeProject([videoLayer('game')], { cuts: [{ start: 112, end: 118 }] })
+    const project = makeProject([videoLayer('game')], cutsOf([{ start: 112, end: 118 }]))
     const args = projectPreviewArgs('/in/src.mp4', project, '/out/p.jpg', 4)
     expect(args.slice(2, 6)).toEqual(['-ss', '20.000', '-i', '/in/src.mp4'])
     expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-an']))

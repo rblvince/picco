@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyEase, evaluate, outputDuration, valueAt, vodTimeAt } from '../../src/core/edl/evaluate.ts'
 import type { Keyframe } from '../../src/core/edl/types.ts'
-import { makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
+import { cutsOf, makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
 
 const kf = (t: number, value: number, ease: Keyframe['ease'] = 'linear'): Keyframe => ({ t, value, ease })
 
@@ -79,7 +79,7 @@ describe('evaluate', () => {
 })
 
 describe('output time', () => {
-  const project = makeProject(undefined, { cuts: [{ start: 115, end: 120 }] })
+  const project = makeProject(undefined, cutsOf([{ start: 115, end: 120 }]))
 
   it('measures the clip after the cuts', () => {
     expect(outputDuration(project)).toBe(25)

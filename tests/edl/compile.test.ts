@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { animExpr, compileVideo } from '../../src/core/edl/compile.ts'
 import { valueAt, vodTimeAt } from '../../src/core/edl/evaluate.ts'
 import type { BackdropLayer, Keyframe } from '../../src/core/edl/types.ts'
-import { makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
+import { cutsOf, makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
 
 const kf = (t: number, value: number, ease: Keyframe['ease'] = 'linear'): Keyframe => ({ t, value, ease })
 
@@ -37,7 +37,7 @@ describe('animExpr', () => {
   })
 
   it('matches valueAt at every output instant, across cuts, eases and keyframes outside the range', () => {
-    const project = makeProject(undefined, { cuts: [{ start: 115, end: 120 }] })
+    const project = makeProject(undefined, cutsOf([{ start: 115, end: 120 }]))
     const keyframes = [
       kf(105, -40, 'easeOut'),
       kf(112, 10, 'easeInOut'),
@@ -124,7 +124,7 @@ describe('compileVideo', () => {
   })
 
   it('shows a layer only inside its visible span, in output time', () => {
-    const project = makeProject([videoLayer('pip', { visible: { start: 118, end: 125 } })], { cuts: [{ start: 115, end: 120 }] })
+    const project = makeProject([videoLayer('pip', { visible: { start: 118, end: 125 } })], cutsOf([{ start: 115, end: 120 }]))
     expect(compileVideo(project)).toContain("enable='gte(t,5.0000)*lt(t,10.0000)'")
   })
 

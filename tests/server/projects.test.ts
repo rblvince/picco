@@ -34,10 +34,23 @@ describe('clip projects', () => {
     it('migrates the legacy clip from its probed source without saving anything', async () => {
       const project = await openProject(root, 'run1', 1, probe)
 
-      expect(project).toMatchObject({ revision: 0, preset: 'blur', range: { start: clip.start, end: clip.end } })
+      expect(project).toMatchObject({ revision: 0, preset: 'blur', segments: [{ id: 's1', source: { start: clip.start, end: clip.end } }] })
       expect(project.source).toMatchObject({ ...SOURCE, start: clip.sourceStart, end: clip.sourceEnd })
       expect(probe).toHaveBeenCalledWith(join(dir, clip.sourceFile!))
       expect(existsSync(join(dir, 'clip-01.project.json'))).toBe(false)
+    })
+
+    it('opens a new clip with subtitles, signature and punch-in on, the loop off', async () => {
+      const project = await openProject(root, 'run1', 1, probe)
+
+      expect(project.finish).toMatchObject({ subtitles: true, signature: true, punchIn: true, loop: false })
+    })
+
+    it('keeps the finish of a saved project as the user left it', async () => {
+      const off = projectOf()
+      await saveProject(root, 'run1', 1, { ...off, finish: { ...off.finish, subtitles: false, signature: false, punchIn: false } })
+
+      expect((await openProject(root, 'run1', 1, probe)).finish).toMatchObject({ subtitles: false, signature: false, punchIn: false })
     })
 
     it('returns the saved project once there is one, without probing again', async () => {

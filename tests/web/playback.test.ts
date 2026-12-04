@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { clockAt, followsPlayhead, formatClock, mediaOf, playbackStep, reverseLanding, vodAtOutput, vodOf, volumeOf } from '../../web/src/lib/editor/playback.ts'
-import { makeProject } from '../edl/fixtures.ts'
+import { cutsOf, makeProject } from '../edl/fixtures.ts'
 
 /** Range 110–140 with 115–120 cut: 25 s of output. */
-const project = makeProject(undefined, { cuts: [{ start: 115, end: 120 }] })
+const project = makeProject(undefined, cutsOf([{ start: 115, end: 120 }]))
 
 describe('playback', () => {
   it('maps proxy time to VOD time through the source start', () => {
@@ -34,7 +34,7 @@ describe('playback', () => {
     expect(vodAtOutput(project, 7)).toBe(122)
     expect(vodAtOutput(project, 25)).toBe(140)
     expect(vodAtOutput(project, 99)).toBe(140)
-    expect(vodAtOutput(makeProject(undefined, { cuts: [{ start: 100, end: 160 }] }), 3)).toBe(110)
+    expect(vodAtOutput(makeProject(undefined, { segments: [] }), 3)).toBe(100)
   })
 
   it('formats the clock as m:ss.d', () => {

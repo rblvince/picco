@@ -32,14 +32,16 @@ const layersOf = (layout: Layout, overrides: Partial<LegacyClip> = {}): readonly
 const video = (layers: readonly Layer[], id: string): VideoLayer => layers.find((layer) => layer.id === id) as VideoLayer
 
 describe('migrateLegacy — the clip', () => {
-  it('keeps source, range and cuts, and records the format it came from', () => {
+  it('keeps the source, turns range and cuts into segments, and records the format it came from', () => {
     const project = migrateLegacy({ kind: 'crop' }, clip({ cuts: [{ start: 115, end: 117 }] }), SOURCE)
     expect(project).toMatchObject({
-      version: 1,
+      version: 2,
       revision: 0,
       source: { width: 1920, height: 1080, fps: 30, start: 100, end: 160 },
-      range: { start: 110, end: 140 },
-      cuts: [{ start: 115, end: 117 }],
+      segments: [
+        { id: 's1', source: { start: 110, end: 115 } },
+        { id: 's2', source: { start: 117, end: 140 } },
+      ],
       blades: [],
       audio: { gainDb: 0, muted: false },
       preset: 'crop',

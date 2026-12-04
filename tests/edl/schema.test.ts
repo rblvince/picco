@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_LAYERS, parseProject, projectSchema } from '../../src/core/edl/schema.ts'
 import type { ClipProject } from '../../src/core/edl/types.ts'
-import { makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
+import { cutsOf, makeProject, rangeOf, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
 
 const issues = (input: unknown): string[] => {
   const result = projectSchema.safeParse(input)
@@ -54,7 +54,7 @@ describe('projectSchema — accepts', () => {
 describe('projectSchema — refuses', () => {
   it('unknown fields, wrong version and negative revisions', () => {
     expect(valid({ ...makeProject(), extra: 1 })).toBe(false)
-    expect(valid({ ...makeProject(), version: 2 })).toBe(false)
+    expect(valid({ ...makeProject(), version: 3 })).toBe(false)
     expect(valid(makeProject(undefined, { revision: -1 }))).toBe(false)
   })
 
@@ -63,14 +63,14 @@ describe('projectSchema — refuses', () => {
     expect(valid(makeProject([videoLayer('game', { transform: still({ y: Number.POSITIVE_INFINITY }) })]))).toBe(false)
   })
 
-  it('a range outside the source, inverted or shorter than 5 s', () => {
-    expect(issues(makeProject(undefined, { range: { start: 90, end: 140 } }))).toContain('The range must lie inside the source')
-    expect(valid(makeProject(undefined, { range: { start: 140, end: 110 } }))).toBe(false)
-    expect(issues(makeProject(undefined, { range: { start: 110, end: 113 } }))).toContain('A clip must last at least 5 s')
+  it('a segment outside the source, inverted or a clip shorter than 5 s', () => {
+    expect(issues(makeProject(undefined, rangeOf({ start: 90, end: 140 })))).toContain('Segments must lie inside the source')
+    expect(valid(makeProject(undefined, rangeOf({ start: 140, end: 110 })))).toBe(false)
+    expect(issues(makeProject(undefined, rangeOf({ start: 110, end: 113 })))).toContain('A clip must last at least 5 s')
   })
 
   it('cuts that leave less than 5 s', () => {
-    expect(issues(makeProject(undefined, { cuts: [{ start: 112, end: 139 }] }))).toContain('After the cuts a clip must still last at least 5 s')
+    expect(issues(makeProject(undefined, cutsOf([{ start: 112, end: 139 }])))).toContain('A clip must last at least 5 s')
   })
 
   it('blades and visibility outside the source', () => {
@@ -142,7 +142,7 @@ describe('projectSchema — refuses', () => {
 
 describe('parseProject', () => {
   it('throws with the first readable reason', () => {
-    const broken: ClipProject = makeProject(undefined, { range: { start: 110, end: 112 } })
+    const broken: ClipProject = makeProject(undefined, rangeOf({ start: 110, end: 112 }))
     expect(() => parseProject(broken)).toThrow(/at least 5 s/)
   })
 })
@@ -176,14 +176,11 @@ describe('projectSchema — render safety (review)', () => {
 
   it('refuses absurd durations and frame rates', () => {
     expect(valid(makeProject(undefined, { source: { width: 1920, height: 1080, fps: 0.001, start: 100, end: 160 } }))).toBe(false)
-    expect(valid(makeProject(undefined, { source: { width: 1920, height: 1080, fps: 30, start: 0, end: 1e9 }, range: { start: 0, end: 1e9 } }))).toBe(false)
+    expect(valid(makeProject(undefined, { source: { width: 1920, height: 1080, fps: 30, start: 0, end: 1e9 }, ...rangeOf({ start: 0, end: 1e9 }) }))).toBe(false)
   })
 
-  it('refuses blades outside the range and cuts unsorted or overlapping', () => {
+  it('refuses blades outside the clip', () => {
     expect(valid(makeProject(undefined, { blades: [105] }))).toBe(false)
-    expect(issues(makeProject(undefined, { cuts: [{ start: 120, end: 125 }, { start: 115, end: 122 }] }))).toContain(
-      'Cuts must be sorted and must not overlap',
-    )
   })
 
   it('refuses non-object input', () => {

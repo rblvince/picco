@@ -48,7 +48,7 @@ export function createTransport(
 ): Transport {
   let media: MediaLike | null = null
   let rate = 0
-  let vod = getProject().range.start
+  let vod = vodAtOutput(getProject(), 0)
   let reverse: { handle: number; last: number | null } | null = null
   const listeners = new Set<() => void>()
   const notify = (): void => listeners.forEach((listener) => listener())

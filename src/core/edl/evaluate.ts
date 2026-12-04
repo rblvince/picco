@@ -2,7 +2,8 @@
  * The project resolved at one instant. Shared by the canvas preview (every frame) and the ffmpeg
  * compiler's tests (sampling its expressions), so both agree on every curve. Pure, no Node imports.
  */
-import { keptSpans, spanOffsets, spansDuration } from '../cuts.ts'
+import { spanOffsets, spansDuration } from '../cuts.ts'
+import { extentOf } from './segments.ts'
 import type { Animatable, ClipProject, Ease, Keyframe, LayerKind, Seconds, Span, TransformProp } from './types.ts'
 import { TRANSFORM_PROPS } from './types.ts'
 
@@ -11,7 +12,7 @@ export type ResolvedTransform = { readonly [P in TransformProp]: number }
 export interface ResolvedLayer {
   readonly id: string
   readonly kind: LayerKind
-  /** Inside the range and its own visible span; opacity 0 still counts as visible. */
+  /** Inside the clip's extent and its own visible span; opacity 0 still counts as visible. */
   readonly visible: boolean
   /** Null for layers without a transform (backdrop, rect). */
   readonly transform: ResolvedTransform | null
@@ -53,7 +54,8 @@ const inSpan = (t: Seconds, start: Seconds, end: Seconds): boolean => t >= start
 
 /** Every layer, bottom to top, at VOD time t. */
 export function evaluate(project: ClipProject, t: Seconds): ResolvedLayer[] {
-  const inRange = inSpan(t, project.range.start, project.range.end)
+  const extent = extentOf(project)
+  const inRange = inSpan(t, extent.start, extent.end)
   return project.layers.map((layer) => ({
     id: layer.id,
     kind: layer.kind,
@@ -65,13 +67,46 @@ export function evaluate(project: ClipProject, t: Seconds): ResolvedLayer[] {
   }))
 }
 
-/** The kept stretches of VOD time, in order: the range minus the cuts. */
-export const keptSpansOf = (project: ClipProject): Span[] => keptSpans(project.range.start, project.range.end, project.cuts)
+/** The VOD stretches played, in playback order (segments may be reordered or repeated). */
+export const keptSpansOf = (project: ClipProject): Span[] => project.segments.map((segment) => segment.source)
 const kept = keptSpansOf
 
-/** Output seconds at VOD time `vod`: kept time before it. Monotone, so cut or outside moments clamp. */
-export const outputAt = (spans: readonly Span[], vod: Seconds): Seconds =>
-  spans.reduce((sum, span) => sum + Math.min(Math.max(vod - span.start, 0), span.end - span.start), 0)
+/**
+ * Output seconds at VOD time `vod`, at its first showing. A moment no segment shows lands where the
+ * next later segment starts (or at the end), so for a chronological edit this is the plain clamp.
+ */
+export function outputAt(spans: readonly Span[], vod: Seconds): Seconds {
+  const offsets = spanOffsets(spans)
+  const inside = spans.findIndex((span) => vod >= span.start && vod < span.end)
+  if (inside >= 0) return (offsets[inside] as number) + vod - (spans[inside] as Span).start
+  const later = spans.reduce<number>((best, span, i) => {
+    if (span.start <= vod) return best
+    return best < 0 || span.start < (spans[best] as Span).start ? i : best
+  }, -1)
+  return later >= 0 ? (offsets[later] as number) : spansDuration(spans)
+}
+
+/**
+ * Where a VOD stretch plays in the output: one window per showing, sorted, touching ones joined.
+ * A repeated segment repeats what it covers (a subtitle, a visible layer).
+ */
+export function outputSpansOf(spans: readonly Span[], vod: Span): Span[] {
+  const offsets = spanOffsets(spans)
+  const pieces = spans
+    .flatMap((span, i) => {
+      const start = Math.max(span.start, vod.start)
+      const end = Math.min(span.end, vod.end)
+      if (end <= start) return []
+      const offset = (offsets[i] as number) - span.start
+      return [{ start: start + offset, end: end + offset }]
+    })
+    .sort((a, b) => a.start - b.start)
+  return pieces.reduce<Span[]>((joined, piece) => {
+    const last = joined.at(-1)
+    if (last && piece.start <= last.end + 1e-9) return [...joined.slice(0, -1), { start: last.start, end: Math.max(last.end, piece.end) }]
+    return [...joined, piece]
+  }, [])
+}
 
 /** Seconds of the edited clip, cuts removed. */
 export const outputDuration = (project: ClipProject): Seconds => spansDuration(kept(project))
@@ -115,7 +150,7 @@ const STILL_SECONDS: Seconds = 1
 export interface Still {
   /** The VOD moment frozen. */
   readonly vod: Seconds
-  /** One uncut frame of range at `vod`, with every value constant and only the layers shown then. */
+  /** One segment at `vod`, with every value constant and only the layers shown then. */
   readonly project: ClipProject
 }
 
@@ -130,5 +165,5 @@ export function stillAt(project: ClipProject, outputT: Seconds): Still | null {
     if (!('transform' in layer) || now.transform === null) return [{ ...layer, visible: null }]
     return [{ ...layer, visible: null, transform: now.transform }]
   })
-  return { vod, project: { ...project, range: { start: vod, end: vod + STILL_SECONDS }, cuts: [], blades: [], layers } }
+  return { vod, project: { ...project, segments: [{ id: 'still', source: { start: vod, end: vod + STILL_SECONDS } }], blades: [], layers } }
 }

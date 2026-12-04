@@ -18,6 +18,7 @@ import {
 } from '../../src/core/edl/ops.ts'
 import { projectSchema } from '../../src/core/edl/schema.ts'
 import type { ClipProject, VideoLayer } from '../../src/core/edl/types.ts'
+import { extentOf, gapsOf } from '../../src/core/edl/segments.ts'
 import { deepFreeze, makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
 
 const frozen = (project: ClipProject = makeProject()): ClipProject => deepFreeze(structuredClone(project))
@@ -103,7 +104,7 @@ describe('toggleKeyframe', () => {
 describe('range and blades', () => {
   it('trims inside the source, ignoring a trim that would leave less than 5 s', () => {
     const project = frozen()
-    expect(setRange(project, { start: 90, end: 150 }).range).toEqual({ start: 100, end: 150 })
+    expect(extentOf(setRange(project, { start: 90, end: 150 }))).toEqual({ start: 100, end: 150 })
     expect(setRange(project, { start: 120, end: 123 })).toBe(project)
   })
 
@@ -126,7 +127,7 @@ describe('range and blades', () => {
   it('ripple-deletes a segment into a cut and drops the blades it consumed', () => {
     const project = blade(blade(frozen(), 125), 115)
     const cut = rippleDelete(project, { start: 115, end: 125 })
-    expect(cut.cuts).toEqual([{ start: 115, end: 125 }])
+    expect(gapsOf(cut)).toEqual([{ start: 115, end: 125 }])
     expect(cut.blades).toEqual([])
   })
 
@@ -195,10 +196,10 @@ describe('ops never produce a project the schema refuses (review)', () => {
     expect(setRange(project, { start: Number.NaN, end: 140 })).toBe(project)
   })
 
-  it('rippleDelete merges with a neighbouring cut, clips to the range and ignores slivers', () => {
+  it('rippleDelete merges with a neighbouring cut, trims the clip edge and ignores slivers', () => {
     const once = rippleDelete(frozen(), { start: 115, end: 118 })
-    expect(rippleDelete(once, { start: 118, end: 120 }).cuts).toEqual([{ start: 115, end: 120 }])
-    expect(rippleDelete(frozen(), { start: 105, end: 112 }).cuts).toEqual([{ start: 110, end: 112 }])
+    expect(gapsOf(rippleDelete(once, { start: 118, end: 120 }))).toEqual([{ start: 115, end: 120 }])
+    expect(extentOf(rippleDelete(frozen(), { start: 105, end: 112 }))).toEqual({ start: 112, end: 140 })
     expect(rippleDelete(once, { start: 125, end: 125.1 })).toBe(once)
   })
 })

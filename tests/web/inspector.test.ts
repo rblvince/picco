@@ -125,7 +125,7 @@ describe('adding texts and shapes', () => {
     const project = makeProject([videoLayer('game'), textLayer('text-1')])
     const { project: next, id } = addText(project, T)
     expect(id).toBe('text-2')
-    expect(next.layers.at(-1)).toMatchObject({ id, kind: 'text', visible: { start: T, end: project.range.end } })
+    expect(next.layers.at(-1)).toMatchObject({ id, kind: 'text', visible: { start: T, end: 140 } })
     expect(tryEdit(project, () => next).ok).toBe(true)
   })
 

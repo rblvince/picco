@@ -1,8 +1,9 @@
 import { fileURLToPath } from 'node:url'
 import { FRAME_H, FRAME_W } from '../core/ass.ts'
-import { shiftSpans, type Span } from '../core/cuts.ts'
+import type { Span } from '../core/cuts.ts'
 import { compileVideo } from '../core/edl/compile.ts'
 import { keptSpansOf, OUTPUT_FRAME, outputDuration, stillAt } from '../core/edl/evaluate.ts'
+import { extentOf, isChronological } from '../core/edl/segments.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 /** A rectangle expressed as fractions (0–1) of the source frame. */
 export interface Region {
@@ -127,17 +128,78 @@ function loopTail(duration: number): string {
   ].join(';')
 }
 
-const hasCuts = (keep: readonly Span[] | undefined): keep is readonly Span[] => keep !== undefined && keep.length > 0
+/** Audio fade at every join, so a cut never clicks: two frames (spec M1). */
+const JOIN_FADE_FRAMES = 2
 
-/** Trims every kept part of video and audio and joins them into [cutv][cuta]. */
-function concatHead(keep: readonly Span[]): string {
+/** How the segments reach the concat: trims of one input, or one pre-trimmed input each (reordered edits). */
+type Head =
+  | { readonly kind: 'single' }
+  | { readonly kind: 'shared'; readonly keep: readonly Span[]; readonly fade: number }
+  | { readonly kind: 'inputs'; readonly durations: readonly number[]; readonly fade: number }
+
+const joinFades = (i: number, count: number, duration: number, joinFade: number): string => {
+  // Capped at half the segment, so the fades of a very short segment never overlap.
+  const fade = Math.min(joinFade, duration / 2)
+  const steps = [
+    ...(i > 0 ? [`afade=t=in:d=${fade.toFixed(3)}`] : []),
+    ...(i < count - 1 ? [`afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}`] : []),
+  ]
+  return steps.length > 0 ? `,${steps.join(',')}` : ''
+}
+
+/**
+ * Trims every segment of video and audio and joins them, in playback order, into [cutv][cuta].
+ * A chronological edit trims one input (`keep` in input seconds); a reordered one gets an input each,
+ * so ffmpeg never buffers ahead to reach a later moment.
+ */
+function concatHead(head: Exclude<Head, { kind: 'single' }>): string {
   const range = ({ start, end }: Span): string => `start=${start.toFixed(3)}:end=${end.toFixed(3)}`
-  const parts = keep.flatMap((span, i) => [
-    `[0:v]trim=${range(span)},setpts=PTS-STARTPTS[k${i}v]`,
-    `[0:a]atrim=${range(span)},asetpts=PTS-STARTPTS[k${i}a]`,
-  ])
-  const inputs = keep.map((_, i) => `[k${i}v][k${i}a]`).join('')
-  return [...parts, `${inputs}concat=n=${keep.length}:v=1:a=1[cutv][cuta]`].join(';')
+  const count = head.kind === 'shared' ? head.keep.length : head.durations.length
+  const parts = Array.from({ length: count }, (_, i) => {
+    if (head.kind === 'shared') {
+      const span = head.keep[i] as Span
+      return [
+        `[0:v]trim=${range(span)},setpts=PTS-STARTPTS[k${i}v]`,
+        `[0:a]atrim=${range(span)},asetpts=PTS-STARTPTS${joinFades(i, count, span.end - span.start, head.fade)}[k${i}a]`,
+      ]
+    }
+    const duration = head.durations[i] as number
+    // Input -t stops on a packet boundary: trim again here so audio and video end on the same frame.
+    const exact = `duration=${duration.toFixed(3)}`
+    return [
+      `[${i}:v]trim=${exact},setpts=PTS-STARTPTS[k${i}v]`,
+      `[${i}:a]atrim=${exact},asetpts=PTS-STARTPTS${joinFades(i, count, duration, head.fade)}[k${i}a]`,
+    ]
+  }).flat()
+  const inputs = Array.from({ length: count }, (_, i) => `[k${i}v][k${i}a]`).join('')
+  return [...parts, `${inputs}concat=n=${count}:v=1:a=1[cutv][cuta]`].join(';')
+}
+
+function headOf(project: ClipProject): Head {
+  const { segments, source } = project
+  if (segments.length < 2) return { kind: 'single' }
+  const fade = JOIN_FADE_FRAMES / source.fps
+  if (!isChronological(project)) return { kind: 'inputs', durations: segments.map((s) => s.source.end - s.source.start), fade }
+  const origin = extentOf(project).start
+  return { kind: 'shared', keep: segments.map((s) => ({ start: s.source.start - origin, end: s.source.end - origin })), fade }
+}
+
+/** The input flags: the extent once, or each segment of a reordered edit on its own. */
+function headInputs(inputPath: string, project: ClipProject, head: Head): string[] {
+  const { source } = project
+  if (head.kind === 'inputs') {
+    // Input-side -t: after -i it would bind to the next input (and the last one to the output).
+    return project.segments.flatMap((s) => [
+      '-ss',
+      (s.source.start - source.start).toFixed(3),
+      '-t',
+      (s.source.end - s.source.start).toFixed(3),
+      '-i',
+      inputPath,
+    ])
+  }
+  const extent = extentOf(project)
+  return trimInput(inputPath, { offset: extent.start - source.start, duration: extent.end - extent.start })
 }
 
 /** Loudness for TikTok, plus the fades around the loop seam when the clip loops. */
@@ -174,8 +236,8 @@ export interface ProjectExtras {
 const GRAPH_TAIL = 'format=yuv420p[v]'
 
 /** The compiled picture of a project, with its cuts joined first and its finishing touches before the tail. */
-function projectFilter(project: ClipProject, keep: readonly Span[] | undefined, extras: ProjectExtras): string {
-  const picture = hasCuts(keep) ? `${concatHead(keep)};${compileVideo(project, '[cutv]')}` : compileVideo(project)
+function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras): string {
+  const picture = head.kind === 'single' ? compileVideo(project) : `${concatHead(head)};${compileVideo(project, '[cutv]')}`
   const { finish } = project
   const steps = [
     ...(finish.punchIn && extras.peakSeconds !== undefined ? [punchFilter(extras.peakSeconds)] : []),
@@ -190,16 +252,14 @@ const gainFilter = ({ gainDb, muted }: ClipProject['audio']): string => (muted ?
 
 /** ffmpeg args that render an editor project from its horizontal source into the final 1080x1920 clip. */
 export function projectArgs(inputPath: string, project: ClipProject, outputPath: string, extras: ProjectExtras = {}): string[] {
-  const { range, source } = project
-  const keep = project.cuts.length > 0 ? shiftSpans(keptSpansOf(project), -range.start) : undefined
-  const cut = hasCuts(keep)
-  const video = projectFilter(project, keep, extras)
+  const head = headOf(project)
+  const cut = head.kind !== 'single'
+  const video = projectFilter(project, head, extras)
   const audio = `${gainFilter(project.audio)},${audioFilter(project.finish.loop ? outputDuration(project) : undefined)}`
-  const trim = { offset: range.start - source.start, duration: range.end - range.start }
   return [
     '-hide_banner',
     '-y',
-    ...trimInput(inputPath, trim),
+    ...headInputs(inputPath, project, head),
     '-filter_complex',
     cut ? `${video};[cuta]${audio}[a]` : video,
     '-map',

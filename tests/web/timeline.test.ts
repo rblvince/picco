@@ -13,7 +13,8 @@ import {
   type KeyInput,
   targetOwnsKey,
 } from '../../web/src/lib/editor/timeline.ts'
-import { makeProject, still, videoLayer } from '../edl/fixtures.ts'
+import { gapsOf } from '../../src/core/edl/segments.ts'
+import { cutsOf, makeProject, still, videoLayer } from '../edl/fixtures.ts'
 
 const key = (k: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key: k,
@@ -47,7 +48,7 @@ describe('snapping', () => {
         }),
       }),
     ],
-    { cuts: [{ start: 115, end: 120 }], blades: [130] },
+    { ...cutsOf([{ start: 115, end: 120 }]), blades: [130] },
   )
   const buckets = [
     { start: 100, messages: 1 },
@@ -133,8 +134,8 @@ describe('editorAction', () => {
 
 describe('restoreCut', () => {
   it('puts a removed span back, leaving the other cuts alone', () => {
-    const project = makeProject(undefined, { cuts: [{ start: 115, end: 120 }, { start: 130, end: 132 }] })
-    expect(restoreCut(project, { start: 115, end: 120 }).cuts).toEqual([{ start: 130, end: 132 }])
+    const project = makeProject(undefined, cutsOf([{ start: 115, end: 120 }, { start: 130, end: 132 }]))
+    expect(gapsOf(restoreCut(project, { start: 115, end: 120 }))).toEqual([{ start: 130, end: 132 }])
     expect(restoreCut(project, { start: 1, end: 2 })).toBe(project)
   })
 })

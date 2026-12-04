@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { projectSchema } from '../../src/core/edl/schema.ts'
-import { applyClassic, applyPreset, camRegionOf, chatRatio, focusTooSoft, type PresetContext } from '../../src/core/edl/presets.ts'
+import { applyClassic, applyPreset, camRegionOf, chatRatio, DEFAULT_CAM, focusTooSoft, presetCam, type PresetContext } from '../../src/core/edl/presets.ts'
 import type { Layer, VideoLayer } from '../../src/core/edl/types.ts'
 import { SAFE_ZONES } from '../../src/core/edl/safe-zones.ts'
-import { deepFreeze, makeProject, textLayer, videoLayer } from './fixtures.ts'
+import { cutsOf, deepFreeze, makeProject, rangeOf, textLayer, videoLayer } from './fixtures.ts'
 
 const CAM = { x: 0.7, y: 0.6, width: 0.3, height: 0.4 }
 const ctx = (overrides: Partial<PresetContext> = {}): PresetContext => ({
@@ -39,9 +39,8 @@ describe('applyPreset: split', () => {
     expect(next.layers[2]).toMatchObject({ kind: 'rect', color: 'yellow', box: { x: 0, y: 760, width: 1080, height: 14 } })
     expect(next.finish.hookSlot).toEqual({ x: 540, y: 767, style: 'label' })
     expect(next.preset).toBe('split')
-    expect({ range: next.range, cuts: next.cuts, audio: next.audio, revision: next.revision }).toEqual({
-      range: project.range,
-      cuts: project.cuts,
+    expect({ segments: next.segments, audio: next.audio, revision: next.revision }).toEqual({
+      segments: project.segments,
       audio: project.audio,
       revision: project.revision,
     })
@@ -112,7 +111,7 @@ describe('applyPreset: focus', () => {
   it('never rounds a pop-in keyframe outside a range that does not start on a millisecond', () => {
     const range = { start: 110.0004, end: 139.9996 }
     for (const peakAt of [110.1, 150]) {
-      const game = video(applyPreset(makeProject(undefined, { range }), 'focus', ctx({ peakAt })).layers, 'game')
+      const game = video(applyPreset(makeProject(undefined, rangeOf(range)), 'focus', ctx({ peakAt })).layers, 'game')
       const times = Array.isArray(game.transform.scale) ? game.transform.scale.map((key) => key.t) : []
       expect(times.every((t) => t >= range.start && t <= range.end)).toBe(true)
       expect(game.visible?.start).toBeGreaterThanOrEqual(range.start)
@@ -128,11 +127,11 @@ describe('applyPreset: focus', () => {
 
 describe('applyClassic', () => {
   it('rebuilds the layers of a legacy format and keeps the edit', () => {
-    const project = makeProject([videoLayer('game')], { cuts: [{ start: 110, end: 112 }] })
+    const project = makeProject([videoLayer('game')], cutsOf([{ start: 110, end: 112 }]))
     const next = applyClassic(project, { kind: 'pip', cam: CAM })
     expect(next.layers.map((layer) => layer.id)).toEqual(['game', 'cam'])
     expect(next.preset).toBe('pip')
-    expect(next.cuts).toEqual(project.cuts)
+    expect(next.segments).toEqual(project.segments)
     expect(next.finish).toEqual(project.finish)
     valid(next)
   })
@@ -181,5 +180,24 @@ describe('presets and the TikTok safe zones', () => {
     const { y } = next.finish.hookSlot
     expect(y).toBeGreaterThanOrEqual(SAFE_ZONES.top)
     expect(y).toBeLessThanOrEqual(OUT.height - SAFE_ZONES.bottom)
+  })
+})
+
+describe('presetCam', () => {
+  it('uses the marked facecam when there is one', () => {
+    expect(presetCam(makeProject(), { kind: 'facecam', cam: CAM })).toEqual({ region: CAM, guessed: false })
+  })
+
+  it('guesses a top-right facecam when none was marked, so Split and Focus stay available', () => {
+    const cam = presetCam(makeProject(), null)
+
+    expect(cam).toEqual({ region: DEFAULT_CAM, guessed: true })
+    expect(applyPreset(makeProject(), 'split', ctx({ cam: cam.region })).preset).toBe('split')
+  })
+
+  it('still calls it a guess after Split built the cam layer on it, until the user moves it', () => {
+    const built = applyPreset(makeProject(), 'split', ctx({ cam: DEFAULT_CAM }))
+
+    expect(presetCam(built, { kind: 'blur' }).guessed).toBe(true)
   })
 })

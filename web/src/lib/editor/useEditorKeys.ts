@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { blade, rippleDelete, setRange } from '../../../../src/core/edl/ops.ts'
+import { extentOf } from '../../../../src/core/edl/segments.ts'
 import type { Span } from '../../../../src/core/edl/types.ts'
 import { editorAction, frameStep, segmentAt, targetOwnsKey, type EditorAction } from './timeline.ts'
 import type { Transport } from './transport.ts'
@@ -42,10 +43,10 @@ function run(action: EditorAction, targets: EditorKeyTargets, repeat: boolean): 
       transport.seek(frameStep(history.project, vod, action.direction, action.big))
       return
     case 'in':
-      edit((p) => setRange(p, { ...p.range, start: vod }))
+      edit((p) => setRange(p, { ...extentOf(p), start: vod }))
       return
     case 'out':
-      edit((p) => setRange(p, { ...p.range, end: vod }))
+      edit((p) => setRange(p, { ...extentOf(p), end: vod }))
       return
     case 'blade':
       edit((p) => blade(p, vod))

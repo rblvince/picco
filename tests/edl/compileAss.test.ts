@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EDL_STYLES, layerLines } from '../../src/core/edl/compileAss.ts'
 import type { Keyframe, TextLayer } from '../../src/core/edl/types.ts'
-import { makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
+import { cutsOf, makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
 
 const kf = (t: number, value: number, ease: Keyframe['ease'] = 'linear'): Keyframe => ({ t, value, ease })
 const textOf = (overrides: Partial<TextLayer>, project = {}): string =>
@@ -59,9 +59,9 @@ describe('layerLines — texts', () => {
 
 describe('layerLines — time', () => {
   it('shows a layer only in its visible span, in output time, and drops it when cut away', () => {
-    const cuts = [{ start: 115, end: 120 }]
-    expect(textOf({ visible: { start: 118, end: 125 } }, { cuts })).toMatch(/^Dialogue: 1,0:00:05.00,0:00:10.00,/)
-    expect(layerLines(makeProject([textLayer('t', { visible: { start: 116, end: 119 } })], { cuts }))).toEqual([])
+    const cuts = cutsOf([{ start: 115, end: 120 }])
+    expect(textOf({ visible: { start: 118, end: 125 } }, cuts)).toMatch(/^Dialogue: 1,0:00:05.00,0:00:10.00,/)
+    expect(layerLines(makeProject([textLayer('t', { visible: { start: 116, end: 119 } })], cuts))).toEqual([])
   })
 
   it('keeps the project layer order', () => {

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { compileVideo } from '../../src/core/edl/compile.ts'
 import type { ClipProject, Keyframe } from '../../src/core/edl/types.ts'
 import { runCommand } from '../../src/infra/process.ts'
-import { makeProject, still, videoLayer } from './fixtures.ts'
+import { cutsOf, makeProject, still, videoLayer } from './fixtures.ts'
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0
 const kf = (t: number, value: number, ease: Keyframe['ease'] = 'linear'): Keyframe => ({ t, value, ease })
@@ -32,7 +32,7 @@ const project: ClipProject = makeProject(
       transform: still({ x: 300, y: 400 }),
     }),
   ],
-  { source: { width: 1280, height: 720, fps: 30, start: 0, end: 6 }, range: { start: 0, end: 5.5 }, cuts: [{ start: 2, end: 2.4 }] },
+  { source: { width: 1280, height: 720, fps: 30, start: 0, end: 6 }, ...cutsOf([{ start: 2, end: 2.4 }], { start: 0, end: 5.5 }) },
 )
 
 describe.skipIf(!hasFfmpeg)('compiled EDL graph with real ffmpeg', () => {

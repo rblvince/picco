@@ -47,7 +47,7 @@ describe('project API', () => {
   it('GET migrates the legacy clip without saving it', async () => {
     const res = await request(app()).get(url('project')).expect(200)
 
-    expect(res.body.data).toMatchObject({ version: 1, revision: 0, preset: 'blur' })
+    expect(res.body.data).toMatchObject({ version: 2, revision: 0, preset: 'blur' })
     expect(existsSync(join(dir, 'clip-01.project.json'))).toBe(false)
   })
 

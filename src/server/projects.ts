@@ -52,6 +52,9 @@ async function readStored(dir: string, rank: number): Promise<Stored> {
   }
 }
 
+/** A clip opened in the editor for the first time starts finished for TikTok; the loop stays a choice. */
+const NEW_CLIP_FINISH = { subtitles: true, signature: true, punchIn: true, loop: false } as const
+
 const fitsClip = (project: ClipProject, clip: RunClip): boolean =>
   project.source.start === clip.sourceStart && project.source.end === clip.sourceEnd
 
@@ -67,7 +70,8 @@ export async function openProject(root: string, id: string, rank: number, probe:
   if (stored.kind === 'ok' && fitsClip(stored.project, clip)) return stored.project
   if (!clip.sourceFile) throw new HttpError(409, `Clip ${rank} was never cut, so there is nothing to edit`)
   const source = await probe(join(dir, clip.sourceFile))
-  const migrated = migrateLegacy(clip.layout ?? { kind: 'blur' }, clip, source)
+  const legacy = migrateLegacy(clip.layout ?? { kind: 'blur' }, clip, source)
+  const migrated: ClipProject = { ...legacy, finish: { ...legacy.finish, ...NEW_CLIP_FINISH } }
   return stored.kind === 'ok' ? { ...migrated, revision: stored.project.revision } : migrated
 }
 

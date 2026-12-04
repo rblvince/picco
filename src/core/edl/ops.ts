@@ -5,9 +5,10 @@
  * bounds, a keyframe a text cannot render, a limit exceeded) throws EdlError: an op never returns a
  * project that a save would reject.
  */
-import { addCut, keptSpans, spansDuration } from '../cuts.ts'
+import { MIN_CUT_SECONDS, MIN_KEPT_SECONDS, spansDuration } from '../cuts.ts'
 import { MAX_GAIN_DB, MIN_CLIP_SECONDS, MIN_GAIN_DB, projectSchema } from './schema.ts'
-import type { Animatable, ClipProject, Ease, Finish, Keyframe, Layer, Seconds, Span, TextLayer, TransformProp, VideoLayer } from './types.ts'
+import { extentOf, isChronological, nextSegmentId } from './segments.ts'
+import type { Animatable, ClipProject, Ease, Finish, Keyframe, Layer, Seconds, Segment, Span, TextLayer, TransformProp, VideoLayer } from './types.ts'
 
 export class EdlError extends Error {
   override readonly name = 'EdlError'
@@ -114,43 +115,90 @@ export function setKeyframeEase(project: ClipProject, id: string, prop: Transfor
   })
 }
 
-const longEnough = (range: Span, cuts: readonly Span[]): boolean =>
-  range.end - range.start >= MIN_CLIP_SECONDS && spansDuration(keptSpans(range.start, range.end, cuts)) >= MIN_CLIP_SECONDS
+const longEnough = (segments: readonly Segment[]): boolean =>
+  segments.length > 0 && spansDuration(segments.map((s) => s.source)) >= MIN_CLIP_SECONDS
 
-/** Trims to `range`, clamped to the source; blades left outside are dropped. Too short: unchanged. */
+const withSegments = (project: ClipProject, segments: readonly Segment[]): ClipProject => {
+  const extent = extentOf({ segments })
+  return checked({ ...project, segments, blades: project.blades.filter((t) => t > extent.start && t < extent.end) })
+}
+
+const touchEdge = (a: Seconds, b: Seconds): boolean => Math.abs(a - b) < 1e-6
+
+/**
+ * Trims a chronological clip to `range`, clamped to the source: segments are cut to it, and the first
+ * and last widen when the range reaches past them. A reordered clip has no range: unchanged, like a
+ * result too short.
+ */
 export function setRange(project: ClipProject, range: Span): ClipProject {
   const { source } = project
   const next = { start: clamp(range.start, source.start, source.end), end: clamp(range.end, source.start, source.end) }
-  if (!Number.isFinite(next.start) || !Number.isFinite(next.end) || !longEnough(next, project.cuts)) return project
-  return checked({ ...project, range: next, blades: project.blades.filter((t) => t > next.start && t < next.end) })
+  if (!Number.isFinite(next.start) || !Number.isFinite(next.end) || !isChronological(project)) return project
+  const extent = extentOf(project)
+  const trimmed = project.segments
+    .map((segment) => ({ ...segment, source: { start: Math.max(segment.source.start, next.start), end: Math.min(segment.source.end, next.end) } }))
+    .filter((segment) => segment.source.end - segment.source.start >= MIN_KEPT_SECONDS)
+  const segments = trimmed.map((segment, i) => {
+    const start = i === 0 && next.start < extent.start ? next.start : segment.source.start
+    const end = i === trimmed.length - 1 && next.end > extent.end ? next.end : segment.source.end
+    return { ...segment, source: { start, end } }
+  })
+  if (!longEnough(segments)) return project
+  return withSegments(project, segments)
 }
 
-/** Adds a blade point strictly inside the range; a duplicate (same frame) or outside point is ignored. */
+/** Adds a blade point strictly inside the clip; a duplicate (same frame) or outside point is ignored. */
 export function blade(project: ClipProject, t: Seconds): ClipProject {
-  const { range, blades } = project
-  if (t <= range.start || t >= range.end || blades.some((b) => sameFrame(project, b, t))) return project
-  return checked({ ...project, blades: [...blades, t].sort((a, b) => a - b) })
+  const extent = extentOf(project)
+  if (t <= extent.start || t >= extent.end || project.blades.some((b) => sameFrame(project, b, t))) return project
+  return checked({ ...project, blades: [...project.blades, t].sort((a, b) => a - b) })
 }
 
 export function removeBlade(project: ClipProject, t: Seconds): ClipProject {
   return { ...project, blades: project.blades.filter((b) => !sameFrame(project, b, t)) }
 }
 
-/** The range split at the blades, in order. */
+/** The clip's extent split at the blades, in order. */
 export function bladeSegments(project: ClipProject): Span[] {
-  const edges = [project.range.start, ...project.blades, project.range.end]
+  const extent = extentOf(project)
+  const edges = [extent.start, ...project.blades, extent.end]
   return edges.slice(1).map((end, i) => ({ start: edges[i] as number, end }))
 }
 
-/** Removes `span` and closes the gap (a cut); blades it covers go away. Too short a result: unchanged. */
+/**
+ * Removes the VOD stretch `span` from every segment that shows it (a repeat loses it too), splitting
+ * where needed; blades it covers go away. A stray click or too short a result: unchanged.
+ */
 export function rippleDelete(project: ClipProject, span: Span): ClipProject {
-  const { range } = project
-  const cuts = addCut(project.cuts, span, range.start, range.end)
-  if (cuts.length === project.cuts.length && cuts.every((cut, i) => cut === project.cuts[i])) return project
-  if (!longEnough(range, cuts)) return project
   const low = Math.min(span.start, span.end)
   const high = Math.max(span.start, span.end)
-  return checked({ ...project, cuts, blades: project.blades.filter((t) => t < low || t > high) })
+  if (high - low < MIN_CUT_SECONDS) return project
+  let ids = project.segments
+  const segments = project.segments.flatMap((segment): Segment[] => {
+    const { start, end } = segment.source
+    if (high <= start || low >= end) return [segment]
+    const before = { ...segment, source: { start, end: Math.max(start, low) } }
+    const afterId = nextSegmentId(ids)
+    const after = { id: afterId, source: { start: Math.min(end, high), end } }
+    ids = [...ids, after]
+    return [before, after].filter((piece) => piece.source.end - piece.source.start >= MIN_KEPT_SECONDS)
+  })
+  if (segments.length === project.segments.length && segments.every((s, i) => s === project.segments[i])) return project
+  if (!longEnough(segments)) return project
+  const next = withSegments(project, segments)
+  return { ...next, blades: next.blades.filter((t) => t < low || t > high) }
+}
+
+/** Plays a gap again: joins the two neighbouring segments whose edges meet it. Anything else: unchanged. */
+export function restoreGap(project: ClipProject, gap: Span): ClipProject {
+  const index = project.segments.findIndex(
+    (segment, i) => touchEdge(segment.source.end, gap.start) && touchEdge(project.segments[i + 1]?.source.start ?? Number.NaN, gap.end),
+  )
+  if (index < 0) return project
+  const first = project.segments[index] as Segment
+  const second = project.segments[index + 1] as Segment
+  const joined = { ...first, source: { start: first.source.start, end: second.source.end } }
+  return withSegments(project, [...project.segments.slice(0, index), joined, ...project.segments.slice(index + 2)])
 }
 
 export function setFinish(project: ClipProject, patch: Partial<Finish>): ClipProject {

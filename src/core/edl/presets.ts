@@ -6,6 +6,7 @@ import type { Layout } from '../../infra/vertical.ts'
 import type { HeatLevel } from '../signature.ts'
 import { outputDuration } from './evaluate.ts'
 import { migrateLegacy } from './migrate.ts'
+import { extentOf, gapsOf } from './segments.ts'
 import { SAFE_ZONES } from './safe-zones.ts'
 import type { BackdropLayer, ClipProject, HookSlot, Layer, Region, ShapeLayer, Span, TextLayer, Transform, VideoLayer } from './types.ts'
 
@@ -146,7 +147,8 @@ function popSpan(range: Span, peakAt: number | null): Span {
 
 function focus(project: ClipProject, ctx: PresetContext): ClipProject {
   const cam = needCam(ctx)
-  const pop = popSpan(project.range, ctx.peakAt)
+  const extent = extentOf(project)
+  const pop = popSpan(extent, ctx.peakAt)
   const pip = place(PIP_MARGIN + PIP_W / 2, PIP_TOP + PIP_H / 2, {
     scale: [
       { t: pop.start, value: POP_FROM_SCALE, ease: 'easeOut' },
@@ -162,7 +164,7 @@ function focus(project: ClipProject, ctx: PresetContext): ClipProject {
     video('game', 'Gioco', FULL, { width: PIP_W, height: PIP_H }, pip, {
       track: 'V2',
       border: { px: 6, color: 'yellow' },
-      visible: { start: pop.start, end: project.range.end },
+      visible: { start: pop.start, end: extent.end },
     }),
   ]
   return withLayout(project, layers, { x: OUT_W / 2, y: PIP_TOP + PIP_H + 120, style: 'hook' }, 'focus')
@@ -180,6 +182,22 @@ export function camRegionOf(project: ClipProject, layout: Layout | null): Region
   return layer?.kind === 'video' ? layer.crop : null
 }
 
+/** Where a streamer's webcam usually sits (top right): the starting point when none was marked. */
+export const DEFAULT_CAM: Region = { x: 0.7, y: 0.05, width: 0.25, height: 0.3 }
+
+export interface PresetCam {
+  readonly region: Region
+  /** True while it is still the default spot: the user aligns the cam layer in the source viewer. */
+  readonly guessed: boolean
+}
+
+/** The facecam the cam presets build on: the marked one, else a guess, so Split and Focus are never locked out. */
+export function presetCam(project: ClipProject, layout: Layout | null): PresetCam {
+  const region = camRegionOf(project, layout) ?? DEFAULT_CAM
+  const guessed = (['x', 'y', 'width', 'height'] as const).every((key) => region[key] === DEFAULT_CAM[key])
+  return { region, guessed }
+}
+
 const BUILDERS: Readonly<Record<EditorPreset, (project: ClipProject, ctx: PresetContext) => ClipProject>> = { split, cinema, focus }
 
 export function applyPreset(project: ClipProject, preset: EditorPreset, ctx: PresetContext): ClipProject {
@@ -191,11 +209,11 @@ export function applyClassic(project: ClipProject, layout: Layout): ClipProject 
   const legacy = migrateLegacy(
     layout,
     {
-      start: project.range.start,
-      end: project.range.end,
+      start: extentOf(project).start,
+      end: extentOf(project).end,
       sourceStart: project.source.start,
       sourceEnd: project.source.end,
-      cuts: project.cuts,
+      cuts: gapsOf(project),
       subtitles: project.finish.subtitles,
     },
     project.source,

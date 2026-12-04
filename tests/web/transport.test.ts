@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTransport, type FrameClock, type MediaLike } from '../../web/src/lib/editor/transport.ts'
-import { makeProject } from '../edl/fixtures.ts'
+import { cutsOf, makeProject } from '../edl/fixtures.ts'
 
 /** Range 110–140 with 115–120 cut; the source starts at 100, so media time = VOD − 100. */
-const project = makeProject(undefined, { cuts: [{ start: 115, end: 120 }] })
+const project = makeProject(undefined, cutsOf([{ start: 115, end: 120 }]))
 
 function fakeMedia(currentTime = 12): MediaLike & { play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> } {
   const media = {

@@ -1,10 +1,10 @@
 /**
  * EDL → ffmpeg filtergraph for the picture layers (video and backdrop); texts and shapes go to the ASS
- * script. Pure. The input stream already runs on output time: t = 0 is the range start, cuts removed.
+ * script. Pure. The input stream already runs on output time: the segments joined in playback order.
  * Only numbers formatted here ever reach the graph: no user string is written into it.
  */
 import { spanOffsets } from '../cuts.ts'
-import { fadesOf, keptSpansOf, outputAt, outputDuration, valueAt } from './evaluate.ts'
+import { fadesOf, keptSpansOf, outputAt, outputDuration, outputSpansOf, valueAt } from './evaluate.ts'
 import type { Animatable, BackdropLayer, ClipProject, Ease, Keyframe, Layer, Region, Seconds, Span, VideoLayer } from './types.ts'
 
 const OUT_W = 1080
@@ -151,7 +151,9 @@ function overlayArgs(project: ClipProject, spans: readonly Span[], layer: Drawn)
       : 'x=0:y=0'
   const visible = layer.visible
   if (!visible) return position
-  return `${position}:enable='gte(t,${num(outputAt(spans, visible.start))})*lt(t,${num(outputAt(spans, visible.end))})'`
+  // One window per showing: a repeated segment shows the layer again.
+  const windows = outputSpansOf(spans, visible).map((w) => `gte(t,${num(w.start)})*lt(t,${num(w.end)})`)
+  return `${position}:enable='${windows.length > 0 ? windows.join('+') : '0'}'`
 }
 
 /** An unblurred backdrop is solid ink: the base already is, so it draws nothing. */

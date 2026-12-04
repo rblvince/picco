@@ -11,6 +11,7 @@ import { chatCards, chatFeed, type ChatFeed } from '../core/chat-scene.ts'
 import { gameBoxOf } from '../core/diretta.ts'
 import { layerLines } from '../core/edl/compileAss.ts'
 import { keptSpansOf, outputDuration } from '../core/edl/evaluate.ts'
+import { extentOf, gapsOf } from '../core/edl/segments.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans, type Cue } from '../core/subtitles.ts'
@@ -129,8 +130,15 @@ export async function renderProject(root: string, id: string, rank: number, inpu
   } finally {
     if (assPath) await rm(assPath, { force: true })
   }
-  const { range, cuts, finish } = project
-  return updateClipEdit(root, id, rank, { layout: legacyLayoutOf(project, clip), start: range.start, end: range.end, subtitles: finish.subtitles, cuts: [...cuts] })
+  // The legacy clip record keeps the extent and its gaps; a reordered edit lives only in the project.
+  const extent = extentOf(project)
+  return updateClipEdit(root, id, rank, {
+    layout: legacyLayoutOf(project, clip),
+    start: extent.start,
+    end: extent.end,
+    subtitles: project.finish.subtitles,
+    cuts: gapsOf(project),
+  })
 }
 
 /** One JPEG of the project at an output second; texts and karaoke are drawn by the editor, not here. */

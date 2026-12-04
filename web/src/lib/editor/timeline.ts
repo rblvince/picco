@@ -2,7 +2,7 @@
  * The timeline's logic (spec §7.3): pointer to time, snapping, blade segments, shuttle and the editing keys.
  * Pure: the components only measure the track and dispatch what these functions return.
  */
-import { bladeSegments } from '../../../../src/core/edl/ops.ts'
+import { bladeSegments, restoreGap } from '../../../../src/core/edl/ops.ts'
 import { TRANSFORM_PROPS, type ClipProject, type Layer, type Span } from '../../../../src/core/edl/types.ts'
 
 /** Spec §7.3: the playhead, blades and in/out edges catch a target within this many pixels. */
@@ -54,12 +54,10 @@ export function layerKeyframes(layer: Layer): number[] {
 
 /** Every time worth catching, inside the source, sorted and without repeats. */
 export function snapTargets(project: ClipProject, chat: ChatActivity): number[] {
-  const { source, range } = project
+  const { source } = project
   const all = [
     chat.peakAt,
-    range.start,
-    range.end,
-    ...project.cuts.flatMap((cut) => [cut.start, cut.end]),
+    ...project.segments.flatMap((segment) => [segment.source.start, segment.source.end]),
     ...project.blades,
     ...project.layers.flatMap(layerKeyframes),
     ...chatMaxima(chat),
@@ -176,11 +174,8 @@ export function editorAction(input: KeyInput): EditorAction | null {
   return PLAIN[input.code] ?? null
 }
 
-/** Undoes one ripple delete: the cut goes away and its span plays again. */
-export function restoreCut(project: ClipProject, cut: Span): ClipProject {
-  const cuts = project.cuts.filter((c) => c.start !== cut.start || c.end !== cut.end)
-  return cuts.length === project.cuts.length ? project : { ...project, cuts }
-}
+/** Undoes one ripple delete: the gap plays again, joining the two segments around it. */
+export const restoreCut = (project: ClipProject, cut: Span): ClipProject => restoreGap(project, cut)
 
 /** Round-second marks for the ruler over `view`. */
 export function rulerTicks(view: Span): number[] {

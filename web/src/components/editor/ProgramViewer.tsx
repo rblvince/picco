@@ -90,7 +90,7 @@ export function ProgramViewer({ project, src, transport }: Props) {
       schedule()
     }
     const toStart = (): void => {
-      element.currentTime = mediaOf(latest.current, latest.current.range.start)
+      element.currentTime = mediaOf(latest.current, vodAtOutput(latest.current, 0))
     }
     // The clip's end pauses the media itself: forward playback is over. Backwards play keeps it paused on purpose.
     const onPause = (): void => {

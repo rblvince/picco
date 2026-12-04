@@ -1,14 +1,15 @@
 /**
- * Validation of the clip project (EDL v1). Self-contained (zod + pure core), so the server checks
+ * Validation of the clip project (EDL v2; stored v1 projects are upgraded first). Self-contained (zod + pure core), so the server checks
  * what it stores and the web app checks what it sends with the same rules.
  */
 import { z } from 'zod'
-import { keptSpans, spansDuration } from '../cuts.ts'
+import { MIN_KEPT_SECONDS, spansDuration } from '../cuts.ts'
+import { extentOf, upgradeProject } from './segments.ts'
 import type { ClipProject } from './types.ts'
 import { EASES, SHAPE_COLORS, TEXT_STYLES, TRANSFORM_PROPS } from './types.ts'
 
 export const MAX_LAYERS = 24
-export const MAX_CUTS = 20
+export const MAX_SEGMENTS = 64
 export const MAX_BLADES = 50
 export const MAX_KEYFRAMES = 32
 export const MAX_TEXT_LENGTH = 120
@@ -137,7 +138,7 @@ const textLayerSchema = z
 const layerSchema = z.discriminatedUnion('kind', [backdropLayerSchema, videoLayerSchema, shapeLayerSchema, textLayerSchema])
 
 const baseProjectSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.literal(2),
   revision: z.number().int().nonnegative(),
   source: z
     .strictObject({
@@ -151,8 +152,10 @@ const baseProjectSchema = z.strictObject({
     .refine((source) => source.end - source.start <= MAX_SOURCE_SECONDS, {
       message: `The source can span at most ${MAX_SOURCE_SECONDS} s`,
     }),
-  range: spanSchema,
-  cuts: z.array(spanSchema).max(MAX_CUTS),
+  segments: z
+    .array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'Segment ids are letters, digits, - and _ (max 32)'), source: spanSchema }))
+    .min(1, 'A clip needs at least 1 segment')
+    .max(MAX_SEGMENTS),
   blades: z.array(seconds).max(MAX_BLADES),
   layers: z.array(layerSchema).max(MAX_LAYERS),
   audio: z.strictObject({ gainDb: z.number().min(MIN_GAIN_DB).max(MAX_GAIN_DB), muted: z.boolean() }),
@@ -198,26 +201,22 @@ const fadePattern = (keyframes: readonly { readonly value: number }[]): string =
 
 /** Invariants that need the whole project: everything timed lies inside the source. */
 function projectIssues(project: ParsedProject): Issue[] {
-  const { source, range, cuts, blades, layers } = project
+  const { source, segments, blades, layers } = project
   const inSource = (t: number): boolean => t >= source.start && t <= source.end
   const issues: Issue[] = []
   const add = (message: string, path: (string | number)[]): void => {
     issues.push({ message, path })
   }
 
-  if (!inSource(range.start) || !inSource(range.end)) add('The range must lie inside the source', ['range'])
-  if (range.end - range.start < MIN_CLIP_SECONDS) add(`A clip must last at least ${MIN_CLIP_SECONDS} s`, ['range'])
-  else if (spansDuration(keptSpans(range.start, range.end, cuts)) < MIN_CLIP_SECONDS) {
-    add(`After the cuts a clip must still last at least ${MIN_CLIP_SECONDS} s`, ['cuts'])
-  }
-  cuts.forEach((cut, i) => {
-    if (!inSource(cut.start) || !inSource(cut.end)) add('Cuts must lie inside the source', ['cuts', i])
+  segments.forEach(({ source: span }, i) => {
+    if (!inSource(span.start) || !inSource(span.end)) add('Segments must lie inside the source', ['segments', i])
+    if (span.end - span.start < MIN_KEPT_SECONDS - EPSILON) add(`A segment must last at least ${MIN_KEPT_SECONDS} s`, ['segments', i])
   })
-  cuts.forEach((cut, i) => {
-    if (i > 0 && cut.start < (cuts[i - 1]?.end ?? 0)) add('Cuts must be sorted and must not overlap', ['cuts', i])
-  })
+  if (new Set(segments.map((s) => s.id)).size !== segments.length) add('Segment ids must be unique', ['segments'])
+  if (spansDuration(segments.map((s) => s.source)) < MIN_CLIP_SECONDS) add(`A clip must last at least ${MIN_CLIP_SECONDS} s`, ['segments'])
+  const extent = segments.length > 0 ? extentOf(project) : { start: 0, end: 0 }
   blades.forEach((t, i) => {
-    if (t <= range.start || t >= range.end) add('Blades must lie strictly inside the range', ['blades', i])
+    if (t <= extent.start || t >= extent.end) add('Blades must lie strictly inside the clip', ['blades', i])
     if (i > 0 && t <= (blades[i - 1] ?? 0)) add('Blades must be sorted and unique', ['blades', i])
   })
 
@@ -257,7 +256,7 @@ export const projectSchema = baseProjectSchema.superRefine((project, ctx) => {
 
 /** Validates untrusted input into a project, throwing with the first readable reason. */
 export function parseProject(input: unknown): ClipProject {
-  const result = projectSchema.safeParse(input)
+  const result = projectSchema.safeParse(upgradeProject(input))
   if (!result.success) throw new Error(result.error.issues[0]?.message ?? 'Invalid project')
   return result.data
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { bladeSegments, removeBlade, setRange } from '../../../../src/core/edl/ops.ts'
+import { extentOf, gapsOf, isChronological } from '../../../../src/core/edl/segments.ts'
 import type { ClipProject, Span } from '../../../../src/core/edl/types.ts'
 import { formatClock, formatPrecise } from '../../lib/format.ts'
 import { restoreCut, rulerTicks, snap, snapTargets, timeAt, type ChatActivity } from '../../lib/editor/timeline.ts'
@@ -34,7 +35,8 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
   const playhead = useRef<HTMLDivElement>(null)
   const scrubbing = useRef(false)
   const dragging = useRef<{ readonly edge: Edge; readonly from: number } | null>(null)
-  const { source, range } = project
+  const { source } = project
+  const range = extentOf(project)
   const view = useMemo(() => ({ start: source.start, end: source.end }), [source.start, source.end])
   const length = view.end - view.start
   const percent = useCallback((t: number) => ((t - view.start) / length) * 100, [view.start, length])
@@ -86,7 +88,7 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
     const drag = dragging.current
     if (!drag) return
     const t = pointerTime(event, drag.from)
-    history.preview((current) => setRange(current, { ...current.range, [drag.edge]: t }))
+    history.preview((current) => setRange(current, { ...extentOf(current), [drag.edge]: t }))
     transport.seek(t)
   }
   const endDrag = (keep: boolean) => (): void => {
@@ -99,7 +101,7 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
     if (disabled || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     event.preventDefault()
     const delta = event.key === 'ArrowLeft' ? -HANDLE_STEP : HANDLE_STEP
-    history.apply((current) => setRange(current, { ...current.range, [edge]: current.range[edge] + delta }))
+    history.apply((current) => setRange(current, { ...extentOf(current), [edge]: extentOf(current)[edge] + delta }))
   }
 
   const inside = { left: percent(range.start), right: 100 - percent(range.end) }
@@ -129,7 +131,7 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
         <span className="pointer-events-none absolute inset-y-0 border-y-2 border-sign/70" style={{ left: `${inside.left}%`, right: `${inside.right}%` }} />
         <span className="pointer-events-none absolute -top-1 h-2 w-0.5 bg-sign" style={{ left: `${percent(chat.peakAt)}%` }} title="Picco della chat" />
 
-        {project.cuts.map((cut) => (
+        {(isChronological(project) ? gapsOf(project) : []).map((cut) => (
           <button
             key={`${cut.start}-${cut.end}`}
             type="button"

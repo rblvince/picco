@@ -3,6 +3,7 @@
  * units, and a guard so an edit the schema would refuse never reaches the history (or the autosave).
  */
 import { valueAt } from '../../../../src/core/edl/evaluate.ts'
+import { extentOf } from '../../../../src/core/edl/segments.ts'
 import { addLayer, toggleKeyframe, updateLayer } from '../../../../src/core/edl/ops.ts'
 import { MAX_ROTATION, MAX_SCALE, MIN_SCALE, projectSchema } from '../../../../src/core/edl/schema.ts'
 import type { Box, ClipProject, Keyframe, Layer, Seconds, ShapeLayer, Span, TextLayer, TransformProp, VideoLayer } from '../../../../src/core/edl/types.ts'
@@ -122,13 +123,13 @@ const NEW_TEXT_Y = 420
 /** A new shape: the full-width bar that splits a stacked layout. */
 const NEW_SHAPE: Box = { x: 0, y: 953, width: 1080, height: 14 }
 
-/** A new text on top of the stack, shown from the playhead to the end of the range. */
+/** A new text on top of the stack, shown from the playhead to the end of the clip. */
 export function addText(project: ClipProject, t: Seconds): Added {
   const id = freshId(project, 'text')
   const layer: TextLayer = {
     id,
     name: `Testo ${id.split('-')[1]}`,
-    visible: { start: t, end: project.range.end },
+    visible: { start: t, end: extentOf(project).end },
     locked: false,
     kind: 'text',
     text: 'Testo',

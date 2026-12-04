@@ -205,7 +205,8 @@ describe('renderClip', () => {
       expect(ass).toMatch(/Dialogue: 0,0:00:00\.50,0:00:00\.90,Caption,/)
       expect(filter).toContain(`in/30-${(before.peakAt - start - 0.5).toFixed(3)}`)
       expect(filter).toContain(`offset=${(kept - 0.35).toFixed(3)}`)
-      expect(filter).toContain(`afade=t=out:st=${(kept - 0.3).toFixed(3)}`)
+      // a cut at the very start leaves one segment: no join, so the loop fade runs in -af
+      expect(args.join(' ')).toContain(`afade=t=out:st=${(kept - 0.3).toFixed(3)}`)
     })
 
     it('reuses the cached transcript on the next render', async () => {

@@ -1,3 +1,5 @@
+import { DEFAULT_CAM } from '../../../src/core/edl/presets.ts'
+
 /** Rectangle as fractions (0–1) of the video frame; mirrors the server's facecam region. */
 export interface Region {
   readonly x: number
@@ -7,7 +9,8 @@ export interface Region {
 }
 
 export const MIN_REGION_SIZE = 0.05
-export const DEFAULT_FACECAM: Region = { x: 0.7, y: 0.05, width: 0.25, height: 0.3 }
+/** Same default spot the editor's cam presets start from. */
+export const DEFAULT_FACECAM: Region = DEFAULT_CAM
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 const round = (value: number): number => Math.round(value * 10_000) / 10_000

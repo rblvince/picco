@@ -45,7 +45,7 @@ export function vodAtOutput(project: ClipProject, output: number): number {
   const spans = keptSpansOf(project)
   const first = spans[0]
   const last = spans[spans.length - 1]
-  if (!first || !last) return project.range.start
+  if (!first || !last) return project.source.start
   if (output <= 0) return first.start
   return vodTimeAt(project, Math.min(output, outputDuration(project))) ?? last.end
 }

@@ -19,8 +19,11 @@ type Props = {
   readonly selected: Span | null
   readonly onSelect: (segment: Span | null) => void
   readonly disabled: boolean
+  /** Cuts «Sgrossa» proposes, marked over the clip until they are applied or dropped. */
+  readonly proposed?: readonly Span[]
 }
 
+const NO_PROPOSED: readonly Span[] = []
 /** A focused in/out handle moves this far per arrow press. */
 const HANDLE_STEP = 0.5
 const EDGE_LABELS: Readonly<Record<Edge, string>> = { start: 'Inizio della clip', end: 'Fine della clip' }
@@ -30,7 +33,7 @@ const sameSpan = (a: Span | null, b: Span): boolean => a !== null && a.start ===
  * The timeline over the whole source (spec §7.3): ruler, the clip's range with its in/out handles, cuts,
  * blades and segments, then one row per layer. Dragging the track moves the playhead; ⇧ turns snapping off.
  */
-export function Timeline({ project, chat, transport, history, selected, onSelect, disabled }: Props) {
+export function Timeline({ project, chat, transport, history, selected, onSelect, disabled, proposed = NO_PROPOSED }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const playhead = useRef<HTMLDivElement>(null)
   const scrubbing = useRef(false)
@@ -141,6 +144,16 @@ export function Timeline({ project, chat, transport, history, selected, onSelect
             aria-label={`Ripristina il pezzo tolto da ${formatPrecise(cut.start)} a ${formatPrecise(cut.end)}`}
             title="Clic: rimetti questo pezzo"
             className="absolute inset-y-0 bg-[repeating-linear-gradient(135deg,rgb(239_68_68/0.55)_0_6px,rgb(239_68_68/0.25)_6px_12px)] outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            style={{ left: `${percent(cut.start)}%`, width: `${percent(cut.end) - percent(cut.start)}%` }}
+          />
+        ))}
+
+        {proposed.map((cut) => (
+          <span
+            key={`proposed-${cut.start}-${cut.end}`}
+            aria-hidden="true"
+            title="Taglio proposto da «Sgrossa»"
+            className="pointer-events-none absolute inset-y-1 rounded-[2px] border border-dashed border-sign bg-sign/20"
             style={{ left: `${percent(cut.start)}%`, width: `${percent(cut.end) - percent(cut.start)}%` }}
           />
         ))}

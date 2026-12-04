@@ -12,6 +12,7 @@ import { getRun, listRuns, mediaPath, readAnalysis, updateClipEdit } from './run
 import type { TasteFeature } from './taste.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 import type { ProjectPreviewRequest } from './project-render.ts'
+import type { ClipSpeech } from './speech.ts'
 import {
   newRunSchema,
   previewBodySchema,
@@ -40,6 +41,8 @@ export interface ProjectFeature {
   readonly preview: (runId: string, rank: number, request: ProjectPreviewRequest) => Promise<Buffer>
   /** Absolute path of the clip's playback proxy, encoded first when missing or stale (409 while encoding). */
   readonly proxy: (runId: string, rank: number) => Promise<string>
+  /** What is said in the clip, on the VOD clock, for the rough cut (503 without whisper). */
+  readonly speech: (runId: string, rank: number) => Promise<ClipSpeech>
 }
 
 /** The new bodies carry a `project`; anything else is the legacy layout form. */
@@ -205,6 +208,11 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   api.put('/runs/:id/clips/:rank/project', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)
     ok(res, await projectsOf().save(req.params.id, rank, req.body))
+  })
+
+  api.get('/runs/:id/clips/:rank/speech', async (req, res) => {
+    const rank = rankSchema.parse(req.params.rank)
+    ok(res, await projectsOf().speech(req.params.id, rank))
   })
 
   api.get('/runs/:id/clips/:rank/proxy', async (req, res, next) => {

@@ -19,6 +19,7 @@ import { createProxies } from './proxy.ts'
 import { createPublisher, type Publisher, type PublishJob } from './publisher.ts'
 import { previewClip, renderClip } from './render.ts'
 import { clipReady, createScheduler, runScheduler } from './scheduler.ts'
+import { clipSpeech } from './speech.ts'
 import type { TikTokFeature } from './tiktok-routes.ts'
 import { createTikTokService } from './tiktok-service.ts'
 import { fileTokenStore } from './tiktok-store.ts'
@@ -146,6 +147,7 @@ const app = createApp({
     render: (runId, rank, project) => renderProject(outputRoot, runId, rank, project, { ...media, subtitles, transcribe }),
     preview: (runId, rank, request) => previewProject(outputRoot, runId, rank, request, media),
     proxy: (runId, rank) => proxies.path(outputRoot, runId, rank),
+    speech: (runId, rank) => clipSpeech(outputRoot, runId, rank, { ...media, subtitles, transcribe }),
   },
   logError,
   ...(existsSync(staticDir) && { staticDir }),

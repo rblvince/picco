@@ -71,8 +71,9 @@ function assertSubtitles(request: RenderRequest, deps: RenderDeps): void {
 export async function ensureSource(dir: string, clip: RunClip, file: string): Promise<string> {
   if (clip.sourceFile && clip.sourceFile !== file) return join(dir, clip.sourceFile)
   const source = join(dir, file.replace(/\.mp4$/, '.source.mp4'))
-  // Copied under a temporary name, so an interrupted copy never passes for the source.
-  const tmp = `${source}.tmp`
+  // Copied under a unique temporary name: an interrupted copy never passes for the source, and a
+  // render and a speech request racing on the same clip never share the file.
+  const tmp = `${source}.${randomUUID().slice(0, 8)}.tmp`
   try {
     await copyFile(join(dir, file), tmp)
     await rename(tmp, source)

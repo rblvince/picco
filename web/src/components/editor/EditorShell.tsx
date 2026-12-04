@@ -15,6 +15,7 @@ import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
 import { Inspector } from './Inspector.tsx'
 import { PresetBar } from './PresetBar.tsx'
+import { RoughCutPanel } from './RoughCutPanel.tsx'
 import { ProgramViewer } from './ProgramViewer.tsx'
 import { SourceViewer } from './SourceViewer.tsx'
 import { Timeline } from './Timeline.tsx'
@@ -100,6 +101,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState<Span | null>(null)
   const [layerId, setLayerId] = useState<string | null>(null)
+  const [proposed, setProposed] = useState<readonly Span[]>([])
   const latest = useRef(history.project)
   useLayoutEffect(() => {
     latest.current = history.project
@@ -151,7 +153,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
             {proxy.kind === 'preparing' ? 'Preparo l’anteprima della sorgente (qualche secondo la prima volta)…' : <ErrorNote>{proxy.message}</ErrorNote>}
           </div>
         )}
-        <Timeline project={project} chat={chat} transport={transport} history={history} selected={selected} onSelect={setPicked} disabled={locked} />
+        <Timeline project={project} chat={chat} transport={transport} history={history} selected={selected} onSelect={setPicked} disabled={locked} proposed={proposed} />
       </section>
 
       <section aria-label="Passi della clip" className="space-y-5 xl:sticky xl:top-[7.5rem] xl:self-start">
@@ -174,6 +176,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
             </div>
           )}
           <PresetBar project={project} history={history} layout={clip.layout} chat={chat} disabled={locked} />
+          <RoughCutPanel key={clip.rank} runId={runId} rank={clip.rank} project={project} history={history} disabled={locked} onMarks={setProposed} />
           <Inspector project={project} transport={transport} history={history} selected={layerId} onSelect={setLayerId} disabled={locked} />
           <div className="flex gap-2">
             <Button tone="quiet" size="sm" disabled={!history.canUndo || locked} onClick={history.undo} aria-label="Annulla">

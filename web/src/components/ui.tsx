@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 
 type Tone = 'sign' | 'neutral' | 'quiet' | 'go' | 'stop'
 
@@ -18,6 +18,7 @@ const SIZES = {
 } as const
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  readonly ref?: Ref<HTMLButtonElement>
   readonly tone?: Tone
   readonly size?: keyof typeof SIZES
 }

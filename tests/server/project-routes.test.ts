@@ -20,6 +20,7 @@ describe('project API', () => {
   const renderProject = vi.fn()
   const previewProject = vi.fn()
   const proxyPath = vi.fn()
+  const speechOf = vi.fn()
 
   const projects = (): ProjectFeature => ({
     open: (id, rank) => openProject(root, id, rank, async () => SOURCE),
@@ -27,6 +28,7 @@ describe('project API', () => {
     render: renderProject,
     preview: previewProject,
     proxy: proxyPath,
+    speech: speechOf,
   })
   const app = () => createApp({ outputRoot: root, jobs, render, projects: projects() })
   const url = (tail: string) => `/api/runs/run1/clips/1/${tail}`
@@ -38,6 +40,7 @@ describe('project API', () => {
     renderProject.mockReset()
     previewProject.mockReset()
     proxyPath.mockReset()
+    speechOf.mockReset()
   })
 
   afterEach(async () => {
@@ -125,9 +128,21 @@ describe('project API', () => {
     expect(busy.body.error).toMatch(/being prepared/)
   })
 
+  it('serves the speech of a clip for the rough cut, and says when whisper is missing', async () => {
+    const speech = { map: { words: [], pauses: [], sentenceStarts: [] }, reactionAt: 12, peakAt: 14 }
+    speechOf.mockResolvedValue(speech)
+    const res = await request(app()).get(url('speech')).expect(200)
+    expect(res.body.data).toEqual(speech)
+    expect(speechOf).toHaveBeenCalledWith('run1', 1)
+
+    speechOf.mockRejectedValue(new HttpError(503, 'Speech unavailable: install whisper-cpp'))
+    expect((await request(app()).get(url('speech')).expect(503)).body.error).toMatch(/whisper/)
+  })
+
   it('answers 503 for project routes when the feature is not wired', async () => {
     const bare = createApp({ outputRoot: root, jobs, render, logError: () => {} })
     await request(bare).get(url('project')).expect(503)
     await request(bare).get(url('proxy')).expect(503)
+    await request(bare).get(url('speech')).expect(503)
   })
 })

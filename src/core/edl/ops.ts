@@ -118,7 +118,8 @@ export function setKeyframeEase(project: ClipProject, id: string, prop: Transfor
 const longEnough = (segments: readonly Segment[]): boolean =>
   segments.length > 0 && spansDuration(segments.map((s) => s.source)) >= MIN_CLIP_SECONDS
 
-const withSegments = (project: ClipProject, segments: readonly Segment[]): ClipProject => {
+/** The project with these segments, blades outside them dropped; throws EdlError when the schema refuses it. */
+export const withSegments = (project: ClipProject, segments: readonly Segment[]): ClipProject => {
   const extent = extentOf({ segments })
   return checked({ ...project, segments, blades: project.blades.filter((t) => t > extent.start && t < extent.end) })
 }

@@ -6,9 +6,10 @@ import type { Job } from '../../../src/server/jobs.ts'
 import type { LibraryView, QueuedClip } from '../../../src/server/library-routes.ts'
 import type { PublishJob } from '../../../src/server/publisher.ts'
 import type { RunClip, RunDetail, RunSummary } from '../../../src/server/runs.ts'
+import type { ClipSpeech } from '../../../src/server/speech.ts'
 import type { Region } from './region.ts'
 
-export type { ClipProject, Job, LibraryEntry, LibraryView, PublishJob, QueuedClip, RunClip, RunDetail, RunSummary, Schedule }
+export type { ClipProject, ClipSpeech, Job, LibraryEntry, LibraryView, PublishJob, QueuedClip, RunClip, RunDetail, RunSummary, Schedule }
 
 /** A refused request, with its HTTP status (409 on a project means it changed in another tab). */
 export class ApiError extends Error {
@@ -92,6 +93,8 @@ export const api = {
     request<RunClip>(`${run(id)}/clips/${rank}/render`, 'POST', { project }),
   /** The saved editor project, or the legacy edit converted on the fly. */
   getProject: (id: string, rank: number) => request<ClipProject>(`${run(id)}/clips/${rank}/project`),
+  /** Words, pauses and the reaction of the clip for «Sgrossa»; 503 without whisper. */
+  getSpeech: (id: string, rank: number) => request<ClipSpeech>(`${run(id)}/clips/${rank}/speech`),
   /** `project.revision` must be the one last returned: a stale one answers 409. */
   saveProject: (id: string, rank: number, project: ClipProject) =>
     request<{ revision: number }>(`${run(id)}/clips/${rank}/project`, 'PUT', project),

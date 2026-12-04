@@ -30,7 +30,7 @@ export interface ProjectPreviewRequest {
   readonly at: number
 }
 
-async function clipOf(root: string, id: string, rank: number): Promise<{ run: RunDetail; clip: RunClip }> {
+export async function clipOf(root: string, id: string, rank: number): Promise<{ run: RunDetail; clip: RunClip }> {
   const run = await getRun(root, id)
   const clip = run.clips.find((candidate) => candidate.rank === rank)
   if (!clip) throw new HttpError(404, `Clip ${rank} not found in run ${id}`)

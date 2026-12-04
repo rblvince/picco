@@ -122,6 +122,25 @@ describe('buildAss', () => {
     expect(buildAss([], { durationSeconds: 21.5 })).toMatch(/^Style: Bar,/m)
   })
 
+  describe('keywords on an emphasis (M6)', () => {
+    const words = [w('ciao', 0, 0.5), w('incredibile', 0.5, 1.2), w('chat', 1.2, 1.6)]
+    const marked = dialogues(buildAss(groupCues(words, opts), { emphasisSeconds: [0.8] }))
+
+    it('paints the word on an emphasis Picco yellow and keeps it larger while the others are spoken', () => {
+      expect(marked[0]).toContain('{\\c&H1AE0FF&\\fscx115\\fscy115}INCREDIBILE{\\r}')
+      expect(marked[2]).toContain('{\\c&H1AE0FF&\\fscx115\\fscy115}INCREDIBILE{\\r}')
+    })
+
+    it('pops it bigger than an ordinary word when it is spoken', () => {
+      expect(marked[1]).toMatch(/\\fscx135\\fscy135\\t\(0,\d+,\\fscx115\\fscy115\)\}INCREDIBILE/)
+    })
+
+    it('changes nothing without emphases', () => {
+      expect(dialogues(buildAss(groupCues(words, opts)))).toEqual(dialogues(buildAss(groupCues(words, opts), { emphasisSeconds: [] })))
+      expect(marked[1]).not.toContain('\\fscy115}CIAO')
+    })
+  })
+
   it('produces a valid empty script when there is no speech', () => {
     expect(dialogues(buildAss([]))).toEqual([])
     expect(buildAss([])).toContain('[Events]')

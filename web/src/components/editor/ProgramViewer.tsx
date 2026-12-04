@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { ClipProject } from '../../lib/api.ts'
 import { CANVAS, drawPlan } from '../../lib/editor/draw.ts'
 import { paint, type Scratch } from '../../lib/editor/paint.ts'
-import { clockAt, formatClock, mediaOf, playbackStep, vodAtOutput, vodOf, volumeOf } from '../../lib/editor/playback.ts'
+import { clockAt, formatClock, playbackStep, playheadAtOutput, vodOf, volumeOf } from '../../lib/editor/playback.ts'
 import type { Transport } from '../../lib/editor/transport.ts'
 import { outputDuration } from '../../../../src/core/edl/evaluate.ts'
 import { Icon } from '../icons.tsx'
@@ -47,23 +47,25 @@ export function ProgramViewer({ project, src, transport }: Props) {
     if (!element || !ctx) return
     const current = latest.current
     const vod = vodOf(current, element.currentTime)
+    let segment = transport.segment()
     if (!element.paused) {
-      const step = playbackStep(current, vod)
+      const step = playbackStep(current, vod, segment)
       if (step.kind === 'seek') {
-        element.currentTime = mediaOf(current, step.vod)
+        transport.seek(step.vod, step.segment)
         return
       }
       if (step.kind === 'end') element.pause()
+      else segment = step.segment
     }
     scratch.current ??= createScratch()
     if (!scratch.current) return
     const ready = element.readyState >= HAVE_CURRENT_DATA
     const size = ready ? { width: element.videoWidth, height: element.videoHeight } : { width: 0, height: 0 }
     paint(ctx, scratch.current, element, drawPlan(current, vod, size))
-    const shown = clockAt(current, vod)
+    const shown = clockAt(current, vod, segment)
     if (clock.current) clock.current.textContent = formatClock(shown)
     if (scrub.current) scrub.current.value = String(shown)
-    transport.publish(vod)
+    transport.publish(vod, segment)
   }, [transport])
 
   // An edit repaints at once, even while paused; the audio follows the project's gain.
@@ -90,7 +92,8 @@ export function ProgramViewer({ project, src, transport }: Props) {
       schedule()
     }
     const toStart = (): void => {
-      element.currentTime = mediaOf(latest.current, vodAtOutput(latest.current, 0))
+      const start = playheadAtOutput(latest.current, 0)
+      transport.seek(start.vod, start.segment)
     }
     // The clip's end pauses the media itself: forward playback is over. Backwards play keeps it paused on purpose.
     const onPause = (): void => {
@@ -119,7 +122,8 @@ export function ProgramViewer({ project, src, transport }: Props) {
 
   const seekOutput = (seconds: number): void => {
     transport.stop()
-    transport.seek(vodAtOutput(latest.current, seconds))
+    const head = playheadAtOutput(latest.current, seconds)
+    transport.seek(head.vod, head.segment)
   }
 
   return (

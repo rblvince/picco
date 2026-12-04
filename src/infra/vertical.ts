@@ -3,8 +3,13 @@ import { FRAME_H, FRAME_W } from '../core/ass.ts'
 import type { Span } from '../core/cuts.ts'
 import { compileVideo } from '../core/edl/compile.ts'
 import { keptSpansOf, OUTPUT_FRAME, outputDuration, stillAt } from '../core/edl/evaluate.ts'
+import { focusPoint, zoomSteps, type ZoomStep } from '../core/edl/rhythm.ts'
 import { extentOf, isChronological } from '../core/edl/segments.ts'
+import type { PlacedSound } from '../core/edl/sound.ts'
 import type { ClipProject } from '../core/edl/types.ts'
+import { soundInputs, soundMixGraph } from './sound-mix.ts'
+
+export { sfxPath } from './sound-mix.ts'
 /** A rectangle expressed as fractions (0–1) of the source frame. */
 export interface Region {
   readonly x: number
@@ -85,18 +90,47 @@ const PUNCH_OUT_SECONDS = 0.5
 /** The punch-in and the loop both work frame by frame at a steady rate. */
 const EFFECT_FPS = 30
 
-/**
- * zoompan keeps the 1080x1920 size while zooming. fps comes first, so the input frame number divided by
- * the frame rate is the clip time (`in` exists in every ffmpeg, unlike the newer `it`).
- */
-function punchFilter(peakSeconds: number): string {
-  if (!Number.isFinite(peakSeconds) || peakSeconds < 0) throw new Error(`Invalid peak time "${peakSeconds}"`)
-  const p = peakSeconds.toFixed(3)
-  const time = `in/${EFFECT_FPS}`
-  const rise = `min(1,max(0,(${time}-${p})/${PUNCH_IN_SECONDS}))`
-  const fall = `min(1,max(0,1-(${time}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`
-  const zoom = `1+${PUNCH_ZOOM}*${rise}*${fall}`
-  return `fps=${EFFECT_FPS},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${FRAME_W}x${FRAME_H}:fps=${EFFECT_FPS}`
+const assertTime = (seconds: number, what: string): void => {
+  if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`Invalid ${what} time "${seconds}"`)
+}
+
+/** Clip time inside zoompan: fps comes first, so the input frame number over the rate is the clip time. */
+const EFFECT_TIME = `in/${EFFECT_FPS}`
+
+/** 0 → 1 → 0 around a punch at `at`: in over 0.12 s, held, eased out over 0.5 s. */
+function punchBump(at: number): string {
+  const p = at.toFixed(3)
+  const rise = `min(1,max(0,(${EFFECT_TIME}-${p})/${PUNCH_IN_SECONDS}))`
+  const fall = `min(1,max(0,1-(${EFFECT_TIME}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`
+  return `${rise}*${fall}`
+}
+
+/** The zoom cut framing: the latest step reached, 1 before the first. */
+const stepZoom = (steps: readonly ZoomStep[]): string =>
+  steps.reduce((held, step) => `if(gte(${EFFECT_TIME},${step.at.toFixed(3)}),${step.zoom},${held})`, '1')
+
+/** Pan that keeps `focus` (output px) in frame, clamped to the picture; the plain centre keeps the old form. */
+function panAxis(axis: 'x' | 'y', focus: number, size: 'iw' | 'ih'): string {
+  const centre = axis === 'x' ? FRAME_W / 2 : FRAME_H / 2
+  if (Math.abs(focus - centre) < 0.5) return `${axis}='${size}/2-${size}/zoom/2'`
+  return `${axis}='max(0,min(${size}-${size}/zoom,${Math.round(focus)}-${size}/zoom/2))'`
+}
+
+interface Motion {
+  /** Output seconds of each punch-in (the chat peak, the emphases). */
+  readonly punches: readonly number[]
+  readonly steps: readonly ZoomStep[]
+  readonly focus: { readonly x: number; readonly y: number }
+}
+
+/** Punch-ins and zoom cuts in one zoompan, which keeps the 1080x1920 size while zooming. */
+function motionFilter({ punches, steps, focus }: Motion): string {
+  const bumps = punches.map(punchBump)
+  const punch = bumps.length === 0 ? null : `1+${PUNCH_ZOOM}*${bumps.reduce((a, b) => `max(${a},${b})`)}`
+  const base = steps.length === 0 ? null : stepZoom(steps)
+  const zoom = base && punch ? `${base}*(${punch})` : (base ?? punch ?? '1')
+  const pan = `${panAxis('x', focus.x, 'iw')}:${panAxis('y', focus.y, 'ih')}`
+  return `fps=${EFFECT_FPS},zoompan=z='${zoom}':${pan}:d=1:s=${FRAME_W}x${FRAME_H}:fps=${EFFECT_FPS}`
 }
 
 /**
@@ -185,7 +219,7 @@ function headOf(project: ClipProject): Head {
 }
 
 /** The input flags: the extent once, or each segment of a reordered edit on its own. */
-function headInputs(inputPath: string, project: ClipProject, head: Head): string[] {
+function headInputs(inputPath: string, project: ClipProject, head: Head, followed: boolean): string[] {
   const { source } = project
   if (head.kind === 'inputs') {
     // Input-side -t: after -i it would bind to the next input (and the last one to the output).
@@ -199,7 +233,7 @@ function headInputs(inputPath: string, project: ClipProject, head: Head): string
     ])
   }
   const extent = extentOf(project)
-  return trimInput(inputPath, { offset: extent.start - source.start, duration: extent.end - extent.start })
+  return trimInput(inputPath, { offset: extent.start - source.start, duration: extent.end - extent.start }, followed)
 }
 
 /** Loudness for TikTok, plus the fades around the loop seam when the clip loops. */
@@ -216,7 +250,15 @@ interface Trim {
   readonly duration: number
 }
 
-const trimInput = (inputPath: string, trim: Trim): string[] => ['-ss', trim.offset.toFixed(3), '-i', inputPath, '-t', trim.duration.toFixed(3)]
+/**
+ * Seek and trim. With inputs following (the sounds) the -t goes input-side, or it would bind to the next one;
+ * alone it stays output-side, the args every existing project has always rendered with (spec §5 parity).
+ */
+function trimInput(inputPath: string, trim: Trim, followed: boolean): string[] {
+  const seek = ['-ss', trim.offset.toFixed(3)]
+  const length = ['-t', trim.duration.toFixed(3)]
+  return followed ? [...seek, ...length, '-i', inputPath] : [...seek, '-i', inputPath, ...length]
+}
 
 /** TikTok plays around -14 LUFS: quiet streams get louder, shouting gets tamed, peaks stay below -1.5 dBTP. */
 const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
@@ -231,6 +273,20 @@ export interface ProjectExtras {
   readonly subtitlesPath?: string
   /** Seconds into the edited clip of the chat peak; used only when the project asks for the punch-in. */
   readonly peakSeconds?: number
+  /** Seconds into the edited clip of each emphasis (spec M5); always punched in. */
+  readonly emphasisSeconds?: readonly number[]
+  /** Sound effects placed on the edited clip (spec M6), mixed over the voice with light ducking. */
+  readonly sounds?: readonly PlacedSound[]
+}
+
+function motionOf(project: ClipProject, extras: ProjectExtras): Motion | null {
+  if (extras.peakSeconds !== undefined) assertTime(extras.peakSeconds, 'peak')
+  const emphases = extras.emphasisSeconds ?? []
+  emphases.forEach((t) => assertTime(t, 'emphasis'))
+  const peak = project.finish.punchIn && extras.peakSeconds !== undefined ? [extras.peakSeconds] : []
+  const punches = [...peak, ...emphases]
+  const steps = zoomSteps(project)
+  return punches.length === 0 && steps.length === 0 ? null : { punches, steps, focus: focusPoint(project) }
 }
 
 const GRAPH_TAIL = 'format=yuv420p[v]'
@@ -239,8 +295,9 @@ const GRAPH_TAIL = 'format=yuv420p[v]'
 function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras): string {
   const picture = head.kind === 'single' ? compileVideo(project) : `${concatHead(head)};${compileVideo(project, '[cutv]')}`
   const { finish } = project
+  const motion = motionOf(project, extras)
   const steps = [
-    ...(finish.punchIn && extras.peakSeconds !== undefined ? [punchFilter(extras.peakSeconds)] : []),
+    ...(motion ? [motionFilter(motion)] : []),
     ...(finish.loop ? [loopTail(outputDuration(project))] : []),
     ...(extras.subtitlesPath === undefined ? [] : [subtitleFilter(extras.subtitlesPath)]),
   ]
@@ -250,24 +307,40 @@ function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras):
 
 const gainFilter = ({ gainDb, muted }: ClipProject['audio']): string => (muted ? 'volume=0' : `volume=${gainDb.toFixed(2)}dB`)
 
+/** Inputs before the sounds: one per segment for a reordered edit, else the one source. */
+const headInputCount = (project: ClipProject, head: Head): number => (head.kind === 'inputs' ? project.segments.length : 1)
+
+/** The audio part of the graph and where it is mapped from; null graph when ffmpeg filters it with -af. */
+function audioPlan(project: ClipProject, head: Head, sounds: readonly PlacedSound[]): { readonly graph: string | null; readonly af: string | null } {
+  const cut = head.kind !== 'single'
+  const loop = project.finish.loop ? outputDuration(project) : undefined
+  const chain = `${gainFilter(project.audio)},${audioFilter(loop)}`
+  if (sounds.length > 0) {
+    const main = `${cut ? '[cuta]' : '[0:a]'}${gainFilter(project.audio)}`
+    return { graph: soundMixGraph(main, headInputCount(project, head), sounds, outputDuration(project), audioFilter(loop)), af: null }
+  }
+  return cut ? { graph: `[cuta]${chain}[a]`, af: null } : { graph: null, af: chain }
+}
+
 /** ffmpeg args that render an editor project from its horizontal source into the final 1080x1920 clip. */
 export function projectArgs(inputPath: string, project: ClipProject, outputPath: string, extras: ProjectExtras = {}): string[] {
   const head = headOf(project)
-  const cut = head.kind !== 'single'
+  const sounds = extras.sounds ?? []
   const video = projectFilter(project, head, extras)
-  const audio = `${gainFilter(project.audio)},${audioFilter(project.finish.loop ? outputDuration(project) : undefined)}`
+  const audio = audioPlan(project, head, sounds)
   return [
     '-hide_banner',
     '-y',
-    ...headInputs(inputPath, project, head),
+    ...headInputs(inputPath, project, head, sounds.length > 0),
+    ...soundInputs(sounds),
     '-filter_complex',
-    cut ? `${video};[cuta]${audio}[a]` : video,
+    audio.graph === null ? video : `${video};${audio.graph}`,
     '-map',
     '[v]',
     '-map',
-    cut ? '[a]' : '0:a?',
+    audio.graph === null ? '0:a?' : '[a]',
     ...ENCODE_VIDEO,
-    ...(cut ? [] : ['-af', audio]),
+    ...(audio.af === null ? [] : ['-af', audio.af]),
     ...ENCODE_AUDIO,
     outputPath,
   ]

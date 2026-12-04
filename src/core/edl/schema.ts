@@ -6,10 +6,12 @@ import { z } from 'zod'
 import { MIN_KEPT_SECONDS, spansDuration } from '../cuts.ts'
 import { extentOf, upgradeProject } from './segments.ts'
 import type { ClipProject } from './types.ts'
-import { EASES, SHAPE_COLORS, TEXT_STYLES, TRANSFORM_PROPS } from './types.ts'
+import { EASES, SHAPE_COLORS, SOUNDS, TEXT_STYLES, TRANSFORM_PROPS } from './types.ts'
 
 export const MAX_LAYERS = 24
 export const MAX_SEGMENTS = 64
+export const MAX_EMPHASES = 24
+export const MAX_SOUND_CUES = 64
 export const MAX_BLADES = 50
 export const MAX_KEYFRAMES = 32
 export const MAX_TEXT_LENGTH = 120
@@ -158,18 +160,24 @@ const baseProjectSchema = z.strictObject({
     .max(MAX_SEGMENTS),
   blades: z.array(seconds).max(MAX_BLADES),
   layers: z.array(layerSchema).max(MAX_LAYERS),
-  audio: z.strictObject({ gainDb: z.number().min(MIN_GAIN_DB).max(MAX_GAIN_DB), muted: z.boolean() }),
+  audio: z.strictObject({
+    gainDb: z.number().min(MIN_GAIN_DB).max(MAX_GAIN_DB),
+    muted: z.boolean(),
+    cues: z.array(z.strictObject({ at: seconds, sound: z.enum(SOUNDS) })).max(MAX_SOUND_CUES).optional(),
+  }),
   finish: z.strictObject({
     subtitles: z.boolean(),
     signature: z.boolean(),
     punchIn: z.boolean(),
     loop: z.boolean(),
+    zoomCuts: z.boolean().optional(),
     hookSlot: z.strictObject({
       x: z.number().min(0).max(1080),
       y: z.number().min(0).max(1920),
       style: z.enum(['hook', 'label']),
     }),
   }),
+  emphases: z.array(seconds).max(MAX_EMPHASES).optional(),
   preset: z.enum(['split', 'cinema', 'focus', ...LEGACY_KINDS]).nullable(),
 })
 
@@ -201,7 +209,7 @@ const fadePattern = (keyframes: readonly { readonly value: number }[]): string =
 
 /** Invariants that need the whole project: everything timed lies inside the source. */
 function projectIssues(project: ParsedProject): Issue[] {
-  const { source, segments, blades, layers } = project
+  const { source, segments, blades, layers, emphases = [], audio } = project
   const inSource = (t: number): boolean => t >= source.start && t <= source.end
   const issues: Issue[] = []
   const add = (message: string, path: (string | number)[]): void => {
@@ -218,6 +226,14 @@ function projectIssues(project: ParsedProject): Issue[] {
   blades.forEach((t, i) => {
     if (t <= extent.start || t >= extent.end) add('Blades must lie strictly inside the clip', ['blades', i])
     if (i > 0 && t <= (blades[i - 1] ?? 0)) add('Blades must be sorted and unique', ['blades', i])
+  })
+
+  emphases.forEach((t, i) => {
+    if (!inSource(t)) add('Emphases must lie inside the source', ['emphases', i])
+  })
+  const cues = audio.cues ?? []
+  cues.forEach(({ at }, i) => {
+    if (!inSource(at)) add('Sound cues must lie inside the source', ['audio', 'cues', i])
   })
 
   const ids = new Set(layers.map((layer) => layer.id))

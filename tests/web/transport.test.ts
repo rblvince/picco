@@ -129,4 +129,28 @@ describe('transport', () => {
     expect(transport.rate()).toBe(0)
     expect(transport.vod()).toBe(120)
   })
+
+  it('remembers which showing of a moment it plays, and forgets it on a bare seek', () => {
+    const opened = makeProject(undefined, {
+      segments: [
+        { id: 's3', source: { start: 132, end: 134 } },
+        { id: 's1', source: { start: 110, end: 120 } },
+        { id: 's2', source: { start: 125, end: 134 } },
+      ],
+    })
+    const media = fakeMedia(45)
+    const transport = createTransport(() => opened, { clock: fakeClock(), onError: vi.fn() })
+    transport.attach(media)
+    expect(transport.segment()).toBe(0)
+    transport.seek(133, 2)
+    expect(transport.segment()).toBe(2)
+    transport.publish(133.5, 2)
+    expect(transport.segment()).toBe(2)
+    transport.seek(130) // a frame step inside the same showing keeps it
+    expect(transport.segment()).toBe(2)
+    transport.seek(112)
+    expect(transport.segment()).toBeNull()
+    transport.toggle() // 112 is not the end: playing on from there
+    expect(media.currentTime).toBe(12)
+  })
 })

@@ -3,9 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { formatAssTime } from '../../src/core/ass.ts'
+import { withColdOpen } from '../../src/core/edl/cold-open.ts'
 import { migrateLegacy } from '../../src/core/edl/migrate.ts'
 import type { ClipProject } from '../../src/core/edl/types.ts'
 import type { CommandResult } from '../../src/infra/process.ts'
+import { sfxPath } from '../../src/infra/vertical.ts'
 import { previewProject, renderProject } from '../../src/server/project-render.ts'
 import { getRun, type RunClip } from '../../src/server/runs.ts'
 import { cutsOf, textLayer } from '../edl/fixtures.ts'
@@ -95,6 +98,58 @@ describe('project renders', () => {
       expect(ass).toMatch(/,Caption,.*CIAO/)
       expect(ass).toMatch(/,DBlack,.*PICCO$/m)
       expect(updated.subtitles).toBe(true)
+    })
+
+    it('opens on the peak: the moment first, a flash on the seam, the peak tag on its second showing', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, signature: true }
+      const opened = withColdOpen({ ...project, finish }, { start: clip.peakAt - 0.3, end: clip.peakAt + 1.2 })
+      const first = opened.segments[1]!.source
+
+      await renderProject(root, 'run1', 1, opened, deps)
+
+      const tagAt = formatAssTime(1.5 + clip.peakAt - first.start)
+      expect(ass).toMatch(new RegExp(`^Dialogue: 22,${tagAt.replace(/\./g, '\\.')},.*IL PICCO$`, 'm'))
+      expect(ass).toMatch(/^Dialogue: 32,0:00:01\.50,/m)
+    })
+
+    it('turns the spoken word on an emphasis into a keyword', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, subtitles: true }
+
+      await renderProject(root, 'run1', 1, { ...project, finish, emphases: [clip.sourceStart + 6.2] }, withWhisper)
+
+      expect(ass).toMatch(/\\fscx135\\fscy135\\t\(0,\d+,\\fscx115\\fscy115\)\}CIAO/)
+    })
+
+    it('punches in on each emphasis at its time on the edited clip', async () => {
+      const project = projectOf()
+      const start = project.segments[0]!.source.start
+
+      await renderProject(root, 'run1', 1, { ...project, emphases: [start + 3.25] }, deps)
+
+      expect(filterOf(calls[0]!.args)).toContain('(in/30-3.250)')
+    })
+
+    it('mixes the sound cues of the edit at their times on the clip', async () => {
+      const project = projectOf()
+      const start = project.segments[0]!.source.start
+
+      await renderProject(root, 'run1', 1, { ...project, audio: { ...project.audio, cues: [{ at: start + 2, sound: 'impact' }] } }, deps)
+
+      expect(calls[0]!.args).toContain(sfxPath('impact'))
+      expect(filterOf(calls[0]!.args)).toContain('adelay=2000:all=1')
+    })
+
+    it('punches in on the peak of the clip proper, after the cold open', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, punchIn: true }
+      const opened = withColdOpen({ ...project, finish }, { start: clip.peakAt - 0.3, end: clip.peakAt + 1.2 })
+      const first = opened.segments[1]!.source
+
+      await renderProject(root, 'run1', 1, opened, deps)
+
+      expect(filterOf(calls[0]!.args)).toContain(`(in/30-${(1.5 + clip.peakAt - first.start).toFixed(3)})`)
     })
 
     it('keeps only the hook and the peak when the cinema preset draws its own chrome', async () => {

@@ -3,6 +3,7 @@ import { blade, rippleDelete, setRange } from '../../../../src/core/edl/ops.ts'
 import { extentOf } from '../../../../src/core/edl/segments.ts'
 import type { Span } from '../../../../src/core/edl/types.ts'
 import { editorAction, frameStep, segmentAt, targetOwnsKey, type EditorAction } from './timeline.ts'
+import { trimAtPlayhead } from './transcript.ts'
 import type { Transport } from './transport.ts'
 import type { ProjectHistory } from './useProjectHistory.ts'
 
@@ -10,7 +11,8 @@ function ownsKey(event: KeyboardEvent): boolean {
   const target = event.target
   if (!(target instanceof HTMLElement)) return false
   const type = target instanceof HTMLInputElement ? target.type : ''
-  return targetOwnsKey({ tag: target.tagName, type, editable: target.isContentEditable, arrows: target.closest('[data-arrows]') !== null }, event.code)
+  const marked = { arrows: target.closest('[data-arrows]') !== null, cuts: target.closest('[data-cuts]') !== null }
+  return targetOwnsKey({ tag: target.tagName, type, editable: target.isContentEditable, ...marked }, event.code)
 }
 
 export interface EditorKeyTargets {
@@ -19,6 +21,8 @@ export interface EditorKeyTargets {
   /** The segment Canc removes; null means the one under the playhead. */
   readonly selected: Span | null
   readonly onRipple: () => void
+  /** Word edges a Q/W trim catches; empty until the transcript is loaded. */
+  readonly wordEdges: readonly number[]
   readonly locked: boolean
   readonly onPrev: (() => void) | null
   readonly onNext: (() => void) | null
@@ -51,6 +55,11 @@ function run(action: EditorAction, targets: EditorKeyTargets, repeat: boolean): 
     case 'blade':
       edit((p) => blade(p, vod))
       return
+    case 'trim': {
+      const at = { vod, segment: transport.segment() }
+      edit((p) => trimAtPlayhead(p, at, action.edge, targets.wordEdges))
+      return
+    }
     case 'ripple': {
       const segment = targets.selected ?? segmentAt(history.project, vod)
       if (!segment) return

@@ -108,12 +108,15 @@ export interface KeyTarget {
   readonly editable: boolean
   /** Marked `data-arrows`: a slider or a rectangle that moves with the arrows. */
   readonly arrows: boolean
+  /** Inside `data-cuts` (the transcript): Canc there cuts the selected words, not the segment. */
+  readonly cuts: boolean
 }
 
 /** Inputs that take no typing: they use only Space/Enter or the arrows, so J/K/L/I/O/B keep working on them. */
 const PRESSED_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'])
 const ARROW_INPUTS = new Set(['range'])
 const PRESSING_CODES = new Set(['Space', 'Enter'])
+const CUTTING_CODES = new Set(['Backspace', 'Delete'])
 
 const typesText = (target: KeyTarget): boolean =>
   target.editable || target.tag === 'TEXTAREA' || (target.tag === 'INPUT' && !PRESSED_INPUTS.has(target.type) && !ARROW_INPUTS.has(target.type))
@@ -121,6 +124,7 @@ const typesText = (target: KeyTarget): boolean =>
 /** True when the focused element keeps the key for itself instead of the editor. */
 export function targetOwnsKey(target: KeyTarget, code: string): boolean {
   if (typesText(target)) return true
+  if (target.cuts && CUTTING_CODES.has(code)) return true
   const arrow = code.startsWith('Arrow')
   if (arrow && (target.arrows || target.tag === 'SELECT' || ARROW_INPUTS.has(target.type))) return true
   const pressing = target.tag === 'BUTTON' || target.tag === 'SELECT' || (target.tag === 'INPUT' && PRESSED_INPUTS.has(target.type))
@@ -140,6 +144,7 @@ export type EditorAction =
   | { readonly kind: 'toggle' | 'in' | 'out' | 'blade' | 'ripple' | 'undo' | 'redo' | 'prevClip' | 'nextClip' }
   | { readonly kind: 'shuttle'; readonly key: ShuttleKey }
   | { readonly kind: 'step'; readonly direction: 1 | -1; readonly big: boolean }
+  | { readonly kind: 'trim'; readonly edge: 'start' | 'end' }
 
 const PLAIN: Readonly<Record<string, EditorAction>> = {
   Space: { kind: 'toggle' },
@@ -149,6 +154,8 @@ const PLAIN: Readonly<Record<string, EditorAction>> = {
   KeyI: { kind: 'in' },
   KeyO: { kind: 'out' },
   KeyB: { kind: 'blade' },
+  KeyQ: { kind: 'trim', edge: 'start' },
+  KeyW: { kind: 'trim', edge: 'end' },
   Backspace: { kind: 'ripple' },
   Delete: { kind: 'ripple' },
 }

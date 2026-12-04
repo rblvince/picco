@@ -232,9 +232,15 @@ function stingerLines(peak: number): string[] {
 }
 
 /** MOMENTO PICCO just before the peak, a white flash on it and the IL PICCO tag in the game's corner. */
+const flashLine = (at: number): string =>
+  dialogue(32, at, at + FLASH_SECONDS, 'DShape', draw(WHITE, box(0, 0, FRAME_W, FRAME_H), `\\alpha&H${FLASH_ALPHA}&\\t(\\alpha&HFF&)`))
+
+/** The white flash where a cold open hands over to the top of the clip (spec M4). */
+export const seamLines = (seam: number): string[] => [flashLine(seam)]
+
 export function peakLines(peak: number, game: GameBox | null): string[] {
   const area = game ?? DEFAULT_GAME
-  const flash = dialogue(32, peak, peak + FLASH_SECONDS, 'DShape', draw(WHITE, box(0, 0, FRAME_W, FRAME_H), `\\alpha&H${FLASH_ALPHA}&\\t(\\alpha&HFF&)`))
+  const flash = flashLine(peak)
   const tagX = area.x + area.width - 32
   const tagY = area.y + 32
   const tag = dialogue(

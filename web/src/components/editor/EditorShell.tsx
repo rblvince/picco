@@ -15,6 +15,11 @@ import { Icon } from '../icons.tsx'
 import { Button, ErrorNote, Kbd } from '../ui.tsx'
 import { Inspector } from './Inspector.tsx'
 import { PresetBar } from './PresetBar.tsx'
+import { ColdOpenToggle } from './ColdOpenToggle.tsx'
+import { RhythmPanel } from './RhythmPanel.tsx'
+import { LoopToggle } from './LoopToggle.tsx'
+import { SoundPanel } from './SoundPanel.tsx'
+import { TranscriptPanel } from './TranscriptPanel.tsx'
 import { RoughCutPanel } from './RoughCutPanel.tsx'
 import { ProgramViewer } from './ProgramViewer.tsx'
 import { SourceViewer } from './SourceViewer.tsx'
@@ -102,6 +107,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
   const [picked, setPicked] = useState<Span | null>(null)
   const [layerId, setLayerId] = useState<string | null>(null)
   const [proposed, setProposed] = useState<readonly Span[]>([])
+  const [wordEdges, setWordEdges] = useState<readonly number[]>([])
   const latest = useRef(history.project)
   useLayoutEffect(() => {
     latest.current = history.project
@@ -116,7 +122,7 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
   const length = outputDuration(project)
   const tooShort = length < MIN_CLIP_SECONDS
 
-  useEditorKeys({ history, transport, selected, onRipple: () => setPicked(null), locked, onPrev, onNext })
+  useEditorKeys({ history, transport, selected, onRipple: () => setPicked(null), wordEdges, locked, onPrev, onNext })
 
   const render = async (): Promise<void> => {
     if (locked || tooShort) return
@@ -177,6 +183,11 @@ function Editor({ runId, clip, chat, header, nav, onChange, onPrev, onNext, open
           )}
           <PresetBar project={project} history={history} layout={clip.layout} chat={chat} disabled={locked} />
           <RoughCutPanel key={clip.rank} runId={runId} rank={clip.rank} project={project} history={history} disabled={locked} onMarks={setProposed} />
+          <TranscriptPanel key={`text-${clip.rank}`} runId={runId} rank={clip.rank} project={project} history={history} transport={transport} disabled={locked} onEdges={setWordEdges} />
+          <ColdOpenToggle key={`open-${clip.rank}`} runId={runId} rank={clip.rank} peakAt={clip.peakAt} project={project} history={history} disabled={locked} />
+          <RhythmPanel key={`rhythm-${clip.rank}`} peakAt={clip.peakAt} layout={clip.layout} project={project} transport={transport} history={history} disabled={locked} />
+          <LoopToggle key={`loop-${clip.rank}`} runId={runId} rank={clip.rank} project={project} history={history} disabled={locked} />
+          <SoundPanel key={`sound-${clip.rank}`} project={project} history={history} disabled={locked} />
           <Inspector project={project} transport={transport} history={history} selected={layerId} onSelect={setLayerId} disabled={locked} />
           <div className="flex gap-2">
             <Button tone="quiet" size="sm" disabled={!history.canUndo || locked} onClick={history.undo} aria-label="Annulla">

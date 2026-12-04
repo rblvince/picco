@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLayout, parseRegion, projectArgs, projectPreviewArgs } from '../src/infra/vertical.ts'
+import { parseLayout, parseRegion, projectArgs, projectPreviewArgs, sfxPath } from '../src/infra/vertical.ts'
 import { cutsOf, makeProject, rangeOf, videoLayer } from './edl/fixtures.ts'
 
 describe('parseRegion', () => {
@@ -75,6 +75,37 @@ describe('projectArgs: punch-in at the chat peak', () => {
   })
 })
 
+describe('projectArgs: visual rhythm (M5)', () => {
+  const plain = makeProject(undefined, {
+    segments: [
+      { id: 'a', source: { start: 110, end: 115 } },
+      { id: 'b', source: { start: 118, end: 130 } },
+    ],
+    finish: { ...makeProject().finish, punchIn: false, loop: false },
+  })
+
+  it('renders exactly as before when no rhythm is asked for', () => {
+    expect(graphOf(projectArgs('in.mp4', plain, 'out.mp4'))).not.toContain('zoompan')
+  })
+
+  it('steps the frame to 112 % on the jump cut', () => {
+    const filter = graphOf(projectArgs('in.mp4', { ...plain, finish: { ...plain.finish, zoomCuts: true } }, 'out.mp4'))
+    expect(filter).toContain("if(gte(in/30,5.000),1.12,1)")
+  })
+
+  it('punches in on each emphasis even without the chat peak switch', () => {
+    const filter = graphOf(projectArgs('in.mp4', plain, 'out.mp4', { emphasisSeconds: [2, 9.5] }))
+    expect(filter).toContain('(in/30-2.000)')
+    expect(filter).toContain('(in/30-9.500)')
+  })
+
+  it('centres the zoom on the cam when the layout has one', () => {
+    const split = { ...plain, layers: [videoLayer('game'), videoLayer('cam', { box: { width: 1080, height: 760 }, transform: { x: 540, y: 380, scale: 1, rotation: 0, opacity: 1 } })] }
+    const filter = graphOf(projectArgs('in.mp4', split, 'out.mp4', { emphasisSeconds: [2] }))
+    expect(filter).toContain("y='max(0,min(ih-ih/zoom,380-ih/zoom/2))'")
+  })
+})
+
 describe('projectArgs: loop ending', () => {
   const looped = makeProject(undefined, { finish: { ...makeProject().finish, punchIn: false } })
 
@@ -125,6 +156,42 @@ describe('projectArgs: audio and burned script', () => {
     expect(graphOf(args)).toMatch(/\[cuta\]volume=0\.00dB,loudnorm=I=-14:TP=-1\.5:LRA=11,afade=t=in:d=0\.080,afade=t=out:st=25\.700:d=0\.300\[a\]$/)
     expect(args).not.toContain('0:a?')
     expect(args).not.toContain('-af')
+  })
+})
+
+describe('projectArgs: sound design (M6)', () => {
+  const plain = makeProject(undefined, { finish: { ...makeProject().finish, punchIn: false, loop: false } })
+  const sounds = [
+    { at: 0, sound: 'whoosh' as const },
+    { at: 12.5, sound: 'impact' as const },
+  ]
+
+  it('adds one input per sound after the source, the source trimmed on its own side', () => {
+    const args = projectArgs('in.mp4', plain, 'out.mp4', { sounds })
+    const inputs = args.flatMap((arg, i) => (arg === '-i' ? [args[i + 1]] : []))
+    expect(inputs).toEqual(['in.mp4', sfxPath('whoosh'), sfxPath('impact')])
+    expect(sfxPath('impact')).toMatch(/assets\/sfx\/impact\.wav$/)
+    expect(args.slice(args.indexOf(sfxPath('impact')) + 1)).not.toContain('-t')
+    expect(args.slice(2, 8)).toEqual(['-ss', '10.000', '-t', '30.000', '-i', 'in.mp4'])
+  })
+
+  it('delays each sound to its moment, ducks the voice under them and mixes before the loudness pass', () => {
+    const args = projectArgs('in.mp4', plain, 'out.mp4', { sounds })
+    const graph = graphOf(args)
+    expect(graph).toContain('[1:a]adelay=0:all=1')
+    expect(graph).toContain('[2:a]adelay=12500:all=1')
+    expect(graph).toContain('sidechaincompress')
+    expect(graph).toMatch(/amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14[^;]*\[a\]$/)
+    expect(args).toEqual(expect.arrayContaining(['-map', '[a]']))
+    expect(args).not.toContain('-af')
+  })
+
+  it('leaves the audio path untouched without sounds', () => {
+    expect(graphOf(projectArgs('in.mp4', plain, 'out.mp4', { sounds: [] }))).not.toContain('adelay')
+  })
+
+  it('refuses a sound at an impossible time', () => {
+    expect(() => projectArgs('in.mp4', plain, 'out.mp4', { sounds: [{ at: Number.NaN, sound: 'impact' }] })).toThrow()
   })
 })
 

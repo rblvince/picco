@@ -103,6 +103,12 @@ describe('buildAss with the Picco signature', () => {
     expect(lines.some((line) => /,(DBlack|DBold|DShape),/.test(line))).toBe(false)
   })
 
+  it('flashes the seam after a cold open, and only then', () => {
+    const flashes = (sig: object): number => dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, ...sig } })).filter((l) => l.includes(',0:00:01.60,')).length
+    expect(flashes({ seamSeconds: 1.6 })).toBe(1)
+    expect(flashes({})).toBe(0)
+  })
+
   it('keeps only the hook and the peak for a minimal signature', () => {
     const lines = dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, minimal: true } }))
     expect(lines.some((line) => line.endsWith('CHAT') || /\}LIVE( |$)/.test(line) || line.includes('×12'))).toBe(false)

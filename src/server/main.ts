@@ -8,6 +8,7 @@ import { DEFAULT_GEMINI_MODEL, geminiCaptionGenerator } from '../infra/gemini-ca
 import { createApp } from './app.ts'
 import { createCaptionWriter, type CaptionWriter } from './caption-writer.ts'
 import { createJobManager } from './jobs.ts'
+import { fileRoughTaste } from './rough-taste.ts'
 import { createTaste } from './taste.ts'
 import { measureRun } from './taste-measure.ts'
 import type { LibraryFeature } from './library-routes.ts'
@@ -154,6 +155,7 @@ const app = createApp({
   ...(tiktok && { tiktok }),
   ...(captions && { captions: captions.writer }),
   library,
+  roughTaste: fileRoughTaste(libraryDir, reportDamaged),
   taste: createTaste({
     outputRoot,
     measure: (runId) => measureRun(outputRoot, runId, { ffmpeg: bins.ffmpeg, run: encode, subtitles, transcribe }, now),

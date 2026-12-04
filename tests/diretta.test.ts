@@ -7,6 +7,7 @@ import {
   gameFrameLines,
   meterLines,
   peakLines,
+  seamLines,
   titleLines,
 } from '../src/core/diretta.ts'
 
@@ -128,5 +129,13 @@ describe('cardLines', () => {
 
   it('shows nothing past the end of the clip', () => {
     expect(cardLines([{ text: 'A', count: 1 }], 9.8, 10)).toEqual([])
+  })
+})
+
+describe('seamLines', () => {
+  it('flashes white where the cold open hands over to the top of the clip', () => {
+    const lines = seamLines(2.1)
+    expect(lines).toHaveLength(1)
+    expect(startsAt(lines, 2.1)[0]).toMatch(/\\c&HFFFFFF&/)
   })
 })

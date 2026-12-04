@@ -10,6 +10,16 @@ export type { Region, Span }
 
 export type Seconds = number
 
+/** Local CC0 sound effects (spec M6), synthesized into assets/sfx/<id>.wav. */
+export const SOUNDS = ['whoosh', 'impact'] as const
+export type Sound = (typeof SOUNDS)[number]
+
+/** A sound effect played at a VOD moment of the edit. */
+export interface SoundCue {
+  readonly at: Seconds
+  readonly sound: Sound
+}
+
 export const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as const
 export type Ease = (typeof EASES)[number]
 
@@ -104,6 +114,8 @@ export interface Finish {
   readonly signature: boolean
   readonly punchIn: boolean
   readonly loop: boolean
+  /** Alternate 100/112 % framing on every jump cut (spec M5); absent on older projects. */
+  readonly zoomCuts?: boolean
   readonly hookSlot: HookSlot
 }
 
@@ -131,8 +143,10 @@ export interface ClipProject {
   readonly blades: readonly Seconds[]
   /** Bottom to top. */
   readonly layers: readonly Layer[]
-  readonly audio: { readonly gainDb: number; readonly muted: boolean }
+  readonly audio: { readonly gainDb: number; readonly muted: boolean; readonly cues?: readonly SoundCue[] }
   readonly finish: Finish
+  /** VOD seconds that get a punch-in (spec M5), kept sorted by the editor; absent on older projects. */
+  readonly emphases?: readonly Seconds[]
   /** Where the project started from; informational only. */
   readonly preset: PresetId | null
 }

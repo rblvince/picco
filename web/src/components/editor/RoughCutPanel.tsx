@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { durationAdvice } from '../../../../src/core/clips.ts'
-import { applyRoughCut, proposeRoughCut, roughDuration, type RoughCut } from '../../../../src/core/edl/rough.ts'
+import { applyRoughCut, DEFAULT_ROUGH_TUNING, proposeRoughCut, roughDuration, type RoughCut, type RoughTuning } from '../../../../src/core/edl/rough.ts'
 import type { Span } from '../../../../src/core/edl/types.ts'
 import { api, ApiError, errorMessage, type ClipProject, type ClipSpeech } from '../../lib/api.ts'
 import { tryEdit } from '../../lib/editor/inspector.ts'
-import { chosenCuts, cutKey, ROUGH_LABELS, toggleCut } from '../../lib/editor/rough.ts'
+import { chosenCuts, cutKey, isOn, ROUGH_LABELS, roughVerdicts, toggleCut } from '../../lib/editor/rough.ts'
 import type { ProjectHistory } from '../../lib/editor/useProjectHistory.ts'
 import { formatPrecise } from '../../lib/format.ts'
 import { Button, ErrorNote } from '../ui.tsx'
@@ -22,11 +22,15 @@ type Props = {
 type State =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'open'; readonly speech: ClipSpeech; readonly skipped: ReadonlySet<string> }
+  | { readonly kind: 'open'; readonly speech: ClipSpeech; readonly tuning: RoughTuning; readonly flipped: ReadonlySet<string> }
   | { readonly kind: 'error'; readonly message: string }
 
 const NO_MARKS: readonly Span[] = []
 const NO_SPEECH = 'La trascrizione non è disponibile: installi whisper-cpp e il suo modello, poi riprovi.'
+const NOT_LEARNED = 'Tagli applicati, ma non sono riuscito a ricordare le sue scelte per la prossima proposta.'
+
+/** What «Sgrossa» has learned so far; the defaults when the server cannot say (the proposal still works). */
+const tuningOrDefault = (): Promise<RoughTuning> => api.getRoughTuning().catch(() => DEFAULT_ROUGH_TUNING)
 
 /**
  * «Sgrossa» (spec M3): asks the server for what is said in the clip, proposes a first cut from it and
@@ -35,7 +39,9 @@ const NO_SPEECH = 'La trascrizione non è disponibile: installi whisper-cpp e il
 export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks }: Props) {
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [message, setMessage] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const alive = useRef(true)
+  useEffect(() => setNotice(null), [project])
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   /** Set when the proposal closes, so focus goes back to «Sgrossa» instead of the page. */
@@ -48,9 +54,10 @@ export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks
   }, [])
 
   const speech = state.kind === 'open' ? state.speech : null
-  const skipped = state.kind === 'open' ? state.skipped : null
-  const proposal = useMemo(() => (speech ? proposeRoughCut(project, speech) : null), [project, speech])
-  const chosen = useMemo(() => (proposal && skipped ? chosenCuts(proposal.cuts, skipped) : []), [proposal, skipped])
+  const tuning = state.kind === 'open' ? state.tuning : null
+  const flipped = state.kind === 'open' ? state.flipped : null
+  const proposal = useMemo(() => (speech && tuning ? proposeRoughCut(project, speech, tuning) : null), [project, speech, tuning])
+  const chosen = useMemo(() => (proposal && flipped && tuning ? chosenCuts(proposal.cuts, flipped, tuning.offByDefault) : []), [proposal, flipped, tuning])
   const marks = useMemo(() => (chosen.length > 0 ? chosen.map((cut) => cut.span) : NO_MARKS), [chosen])
 
   useEffect(() => {
@@ -68,14 +75,15 @@ export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks
     setState({ kind: 'idle' })
   }
   const toggle = (cut: RoughCut): void =>
-    setState((current) => (current.kind === 'open' ? { ...current, skipped: toggleCut(current.skipped, cut) } : current))
+    setState((current) => (current.kind === 'open' ? { ...current, flipped: toggleCut(current.flipped, cut) } : current))
 
   const open = async (): Promise<void> => {
     setState({ kind: 'loading' })
     setMessage(null)
+    setNotice(null)
     try {
-      const heard = await api.getSpeech(runId, rank)
-      if (alive.current) setState({ kind: 'open', speech: heard, skipped: new Set() })
+      const [heard, learned] = await Promise.all([api.getSpeech(runId, rank), tuningOrDefault()])
+      if (alive.current) setState({ kind: 'open', speech: heard, tuning: learned, flipped: new Set() })
     } catch (error: unknown) {
       const text = error instanceof ApiError && error.status === 503 ? NO_SPEECH : errorMessage(error)
       if (alive.current) setState({ kind: 'error', message: text })
@@ -88,7 +96,15 @@ export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks
     if (!result.ok) return setMessage(result.message)
     if (result.project !== project) history.apply(() => result.project)
     setMessage(null)
+    if (proposal && flipped && tuning && proposal.cuts.length > 0) learn(roughVerdicts(proposal.cuts, flipped, tuning.offByDefault))
     close()
+  }
+
+  /** Only applied proposals teach: a discarded one says nothing about which cuts were wanted. Never blocks. */
+  const learn = (verdicts: Parameters<typeof api.sendRoughVerdicts>[0]): void => {
+    api.sendRoughVerdicts(verdicts).catch(() => {
+      if (alive.current) setNotice(NOT_LEARNED)
+    })
   }
 
   if (state.kind !== 'open') {
@@ -101,6 +117,9 @@ export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks
           {state.kind === 'loading' ? 'Ascolto la clip: la prima volta la trascrizione richiede qualche minuto.' : ''}
         </p>
         {state.kind === 'error' && <ErrorNote>{state.message}</ErrorNote>}
+        <p role="status" className="text-xs text-ink-3">
+          {notice ?? ''}
+        </p>
       </div>
     )
   }
@@ -133,7 +152,7 @@ export function RoughCutPanel({ runId, rank, project, history, disabled, onMarks
               <label className="flex items-center gap-2 text-xs text-ink-2">
                 <input
                   type="checkbox"
-                  checked={!state.skipped.has(cutKey(cut))}
+                  checked={isOn(cut, state.flipped, state.tuning.offByDefault)}
                   onChange={() => toggle(cut)}
                   className="accent-sign"
                 />

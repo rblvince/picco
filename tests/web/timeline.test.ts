@@ -104,6 +104,11 @@ describe('frameStep', () => {
 })
 
 describe('editorAction', () => {
+  it('reads Q and W as ripple trims of the start and end', () => {
+    expect(editorAction(key('q'))).toEqual({ kind: 'trim', edge: 'start' })
+    expect(editorAction(key('w'))).toEqual({ kind: 'trim', edge: 'end' })
+  })
+
   it('maps the editing keys', () => {
     expect(editorAction(key(' ', { code: 'Space' }))).toEqual({ kind: 'toggle' })
     expect(editorAction(key('j'))).toEqual({ kind: 'shuttle', key: 'j' })
@@ -126,7 +131,7 @@ describe('editorAction', () => {
   })
 
   it('ignores unrelated keys and other modifier combinations', () => {
-    expect(editorAction(key('q'))).toBeNull()
+    expect(editorAction(key('x'))).toBeNull()
     expect(editorAction(key('b', { metaKey: true }))).toBeNull()
     expect(editorAction(key('z'))).toBeNull()
   })
@@ -165,7 +170,7 @@ describe('rulerTicks', () => {
 })
 
 describe('targetOwnsKey', () => {
-  const target = { tag: 'DIV', type: '', editable: false, arrows: false }
+  const target = { tag: 'DIV', type: '', editable: false, arrows: false, cuts: false }
 
   it('leaves every key to typing targets', () => {
     expect(targetOwnsKey({ ...target, tag: 'INPUT', type: 'text' }, 'KeyB')).toBe(true)
@@ -192,6 +197,12 @@ describe('targetOwnsKey', () => {
   it('leaves Space and Enter to buttons, but not the editing letters', () => {
     expect(targetOwnsKey({ ...target, tag: 'BUTTON' }, 'Space')).toBe(true)
     expect(targetOwnsKey({ ...target, tag: 'BUTTON' }, 'KeyI')).toBe(false)
+  })
+
+  it('leaves Canc to the transcript, where it cuts the selected words', () => {
+    expect(targetOwnsKey({ ...target, tag: 'BUTTON', cuts: true }, 'Backspace')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'BUTTON', cuts: true }, 'Delete')).toBe(true)
+    expect(targetOwnsKey({ ...target, tag: 'BUTTON', cuts: true }, 'KeyJ')).toBe(false)
   })
 
   it('leaves the arrows to controls that move with them', () => {

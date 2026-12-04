@@ -9,6 +9,7 @@ import {
   LOOP_SECONDS,
   meterLines,
   peakLines,
+  seamLines,
   peakWindow,
   titleLines,
   TITLE_SECONDS,
@@ -52,6 +53,8 @@ export interface Signature {
   readonly loop?: boolean
   /** Only the hook and the peak, for presets that draw their own chrome. */
   readonly minimal?: boolean
+  /** Output seconds where a cold open hands over to the top of the clip; absent or null without one. */
+  readonly seamSeconds?: number | null
 }
 
 /** Styles the signature needs, added to the karaoke script. */
@@ -104,11 +107,13 @@ export function signatureLines(signature: Signature, duration: number): string[]
   const peak = signature.peakSeconds !== null && signature.peakSeconds >= 0 && signature.peakSeconds < duration ? signature.peakSeconds : null
   const full = !signature.minimal
   const game = signature.game ?? null
+  const seam = signature.seamSeconds != null && signature.seamSeconds > 0 && signature.seamSeconds < duration ? signature.seamSeconds : null
   return [
     ...(full ? bugLines(duration, signature.clockStart ?? null) : []),
     ...(full ? meterLines(signature.heat, duration, peak) : []),
     ...(full && game ? gameFrameLines(game, duration) : []),
     ...(signature.hook ? titleLines(signature.hook, signature.hookSlot, duration, signature.loop ?? false) : []),
+    ...(seam !== null ? seamLines(seam) : []),
     ...(peak !== null ? peakLines(peak, game) : []),
     ...(full && signature.feed ? feedLines(signature.feed, feedWindow(signature, duration, peak)) : []),
     ...(full && peak !== null && signature.chat ? cardLines(signature.chat, peak, duration, game) : []),

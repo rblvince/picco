@@ -26,6 +26,7 @@ const FINISH_LABELS: readonly (readonly [keyof Omit<Finish, 'hookSlot'>, string]
   ['signature', 'Firma Picco'],
   ['punchIn', 'Punch-in sul picco'],
   ['loop', 'Finale in loop'],
+  ['zoomCuts', 'Zoom sui tagli (100/112%)'],
 ]
 type ShapeColor = ShapeLayer['color']
 const SHAPE_LABELS: Readonly<Record<ShapeColor, string>> = { yellow: 'Giallo', ink: 'Scuro', paper: 'Bianco' }
@@ -117,7 +118,7 @@ export function Inspector({ project, transport, history, selected, onSelect, dis
           <label key={key} className="flex items-start gap-2 text-sm text-ink-2">
             <input
               type="checkbox"
-              checked={project.finish[key]}
+              checked={project.finish[key] ?? false}
               disabled={disabled}
               onChange={(event) => edit((p) => setFinish(p, { [key]: event.target.checked }))}
               className="mt-0.5 size-4 accent-(--color-sign)"

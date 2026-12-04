@@ -9,6 +9,7 @@ import { type LibraryFeature, libraryRouter, syncApproval } from './library-rout
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, readAnalysis, updateClipEdit } from './runs.ts'
+import { roughVerdictsBodySchema, type RoughTasteFeature } from './rough-taste.ts'
 import type { TasteFeature } from './taste.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 import type { ProjectPreviewRequest } from './project-render.ts'
@@ -67,6 +68,8 @@ export interface AppDeps {
   readonly library?: LibraryFeature
   /** Taste measurements and dataset; omitted, its routes answer 503. */
   readonly taste?: TasteFeature
+  /** What «Sgrossa» learns from the applied proposals; omitted, its routes answer 503. */
+  readonly roughTaste?: RoughTasteFeature
 }
 
 /** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
@@ -180,6 +183,18 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     ok(res, status)
   })
   api.get('/taste/dataset', async (_req, res) => ok(res, await taste().dataset()))
+
+  const roughTaste = (): RoughTasteFeature => {
+    if (!deps.roughTaste) throw new HttpError(503, 'Rough cut taste unavailable')
+    return deps.roughTaste
+  }
+  api.get('/taste/rough', async (_req, res) => ok(res, await roughTaste().tuning()))
+  api.post('/taste/rough', async (req, res) => {
+    const feature = roughTaste()
+    const { verdicts } = roughVerdictsBodySchema.parse(req.body)
+    await feature.record(verdicts)
+    ok(res, { recorded: verdicts.length }, 201)
+  })
 
   api.patch('/runs/:id/clips/:rank', async (req, res) => {
     const rank = rankSchema.parse(req.params.rank)

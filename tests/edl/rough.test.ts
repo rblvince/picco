@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Span } from '../../src/core/cuts.ts'
 import { outputDuration } from '../../src/core/edl/evaluate.ts'
-import { applyRoughCut, proposeRoughCut, roughDuration, type RoughCut } from '../../src/core/edl/rough.ts'
+import { applyRoughCut, DEFAULT_ROUGH_TUNING, proposeRoughCut, roughDuration, type RoughCut, type RoughTuning } from '../../src/core/edl/rough.ts'
 import type { Segment } from '../../src/core/edl/types.ts'
 import { speechMap } from '../../src/core/speech.ts'
 import type { Word } from '../../src/core/subtitles.ts'
@@ -29,9 +29,9 @@ const SHOUT: Word[] = [
 const AFTER = sentence(143, 10)
 const WHOLE = makeProject(undefined, { segments: [seg('s1', 100, 160)] })
 
-const proposal = (words: readonly Word[], quiet: readonly Span[] = [], reactionAt: number | null = 140, project = WHOLE) => {
+const proposal = (words: readonly Word[], quiet: readonly Span[] = [], reactionAt: number | null = 140, project = WHOLE, tuning?: RoughTuning) => {
   const sorted = [...words].sort((a, b) => a.start - b.start)
-  return proposeRoughCut(project, { map: speechMap(sorted, quiet), reactionAt, peakAt: 142 })
+  return proposeRoughCut(project, { map: speechMap(sorted, quiet), reactionAt, peakAt: 142 }, tuning)
 }
 const find = (cuts: readonly RoughCut[] | undefined, reason: RoughCut['reason']) => cuts?.filter((c) => c.reason === reason).map((c) => c.span) ?? []
 
@@ -69,6 +69,16 @@ describe('proposeRoughCut', () => {
 
   it('leaves pauses shorter than 0.35 s alone', () => {
     expect(find(proposal([...SENTENCES, ...SHOUT], [{ start: 126, end: 126.3 }])?.cuts, 'pause')).toEqual([])
+  })
+
+  it('follows a learned shortest pause, and still proposes the kinds the user turns off (they start off in the editor)', () => {
+    const words = [...sentence(120, 8), ...sentence(132, 8), { text: 'ehm', start: 136, end: 136.3 }, ...SHOUT]
+    const quiet = [{ start: 122.8, end: 131.9 }]
+    const picky = { ...DEFAULT_ROUGH_TUNING, minPause: 10 }
+    expect(find(proposal(words, quiet, 140, WHOLE, picky)?.cuts, 'pause')).toEqual([])
+    const noFillers = { ...DEFAULT_ROUGH_TUNING, offByDefault: ['filler' as const] }
+    expect(find(proposal(words, quiet, 140, WHOLE, noFillers)?.cuts, 'filler')).toHaveLength(1)
+    expect(find(proposal(words, quiet, 140, WHOLE, noFillers)?.cuts, 'pause')).toHaveLength(1)
   })
 
   it('cuts fillers on their word edges', () => {

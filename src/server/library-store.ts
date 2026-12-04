@@ -104,10 +104,10 @@ const isMissing = (error: unknown): boolean => error instanceof Error && 'code' 
 /** Told where a damaged file was set aside, so the server can log it. */
 export type OnDamaged = (setAsidePath: string) => void
 
-type JsonRead<T> = { readonly status: 'ok'; readonly data: T } | { readonly status: 'missing' } | { readonly status: 'damaged' }
+export type JsonRead<T> = { readonly status: 'ok'; readonly data: T } | { readonly status: 'missing' } | { readonly status: 'damaged' }
 
 /** Reads and validates a JSON file. A damaged one is renamed to its own `.bad` file, never overwriting an older one. */
-async function readJson<T>(
+export async function readJson<T>(
   path: string,
   parse: (input: unknown) => { success: boolean; data?: T },
   onDamaged: OnDamaged,
@@ -131,7 +131,7 @@ async function readJson<T>(
   return { status: 'damaged' }
 }
 
-async function writeJson(dir: string, path: string, value: unknown): Promise<void> {
+export async function writeJson(dir: string, path: string, value: unknown): Promise<void> {
   await mkdir(dir, { recursive: true })
   const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`
   try {

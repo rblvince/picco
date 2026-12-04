@@ -100,8 +100,16 @@ const POP_MS = 120
 const ACTIVE_INK = '120C0D'
 const BLOCK_BORDER = 14
 const BLOCK_SLANT = -0.12
-const highlight = (scale: number): string =>
-  `{\\c&H${ACTIVE_INK}&\\3c&H${PICCO_YELLOW_BGR}&\\bord${BLOCK_BORDER}\\shad0\\fax${BLOCK_SLANT}\\fscx${scale}\\fscy${scale}\\t(0,${POP_MS},\\fscx100\\fscy100)}`
+const highlight = (scale: number, rest: number): string =>
+  `{\\c&H${ACTIVE_INK}&\\3c&H${PICCO_YELLOW_BGR}&\\bord${BLOCK_BORDER}\\shad0\\fax${BLOCK_SLANT}\\fscx${scale}\\fscy${scale}\\t(0,${POP_MS},\\fscx${rest}\\fscy${rest})}`
+
+/** A word on an emphasis (spec M6) is a keyword: Picco yellow and larger at rest, the strong pop when spoken. */
+const KEYWORD_SCALE = 115
+/** An emphasis this close to a word's edges still lands on it. */
+const KEYWORD_TOLERANCE_SECONDS = 0.1
+const keywordInk = (text: string): string => `{\\c&H${PICCO_YELLOW_BGR}&\\fscx${KEYWORD_SCALE}\\fscy${KEYWORD_SCALE}}${text}{\\r}`
+const isKeyword = (word: Word, emphases: readonly number[]): boolean =>
+  emphases.some((t) => t >= word.start - KEYWORD_TOLERANCE_SECONDS && t <= word.end + KEYWORD_TOLERANCE_SECONDS)
 
 /** Progress bar along the bottom edge of the 1080x1920 frame. */
 const BAR_H = 14
@@ -126,12 +134,18 @@ const HEADER = [
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
 ].join('\n')
 
-function cueLines(cue: Cue, signature: Signature | undefined): string[] {
+function cueLines(cue: Cue, signature: Signature | undefined, emphases: readonly number[]): string[] {
   const words = cue.words.map((word) => sanitizeAssText(word.text))
+  const keywords = cue.words.map((word) => isKeyword(word, emphases))
   return cue.words.map((word, index) => {
     const end = cue.words[index + 1]?.start ?? word.end
-    const scale = signature && isStrongWord(word, signature.peakSeconds) ? STRONG_POP_SCALE : POP_SCALE
-    const text = words.map((t, i) => (i === index ? `${highlight(scale)}${t}{\\r}` : t)).join(' ')
+    const strong = keywords[index] || (signature !== undefined && isStrongWord(word, signature.peakSeconds))
+    const rest = keywords[index] ? KEYWORD_SCALE : 100
+    const shown = (t: string, i: number): string => {
+      if (i === index) return `${highlight(strong ? STRONG_POP_SCALE : POP_SCALE, rest)}${t}{\\r}`
+      return keywords[i] ? keywordInk(t) : t
+    }
+    const text = words.map(shown).join(' ')
     return `Dialogue: 0,${formatAssTime(word.start)},${formatAssTime(end)},Caption,,0,0,0,,${text}`
   })
 }
@@ -143,6 +157,8 @@ export interface AssOptions {
   readonly signature?: Signature
   /** Editor texts and shapes as ready Dialogue lines (compileAss layerLines). */
   readonly layers?: readonly string[]
+  /** Seconds into the edited clip of each emphasis: the words on them become keywords. */
+  readonly emphasisSeconds?: readonly number[]
 }
 
 /** A full-width rectangle revealed left to right by an animated clip. */
@@ -158,7 +174,7 @@ export function buildAss(cues: readonly Cue[], options: AssOptions = {}): string
   const bar = duration ? [progressBar(duration)] : []
   const signature = duration ? options.signature : undefined
   const marks = signature && duration ? signatureLines(signature, duration) : []
-  return [HEADER, ...bar, ...marks, ...(options.layers ?? []), ...cues.flatMap((cue) => cueLines(cue, signature)), ''].join('\n')
+  return [HEADER, ...bar, ...marks, ...(options.layers ?? []), ...cues.flatMap((cue) => cueLines(cue, signature, options.emphasisSeconds ?? [])), ''].join('\n')
 }
 
 /** Words spoken inside the kept spans, re-timed on the edited clip where the cut parts no longer exist. */

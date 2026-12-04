@@ -9,7 +9,8 @@ import { withSegments } from './ops.ts'
 import { extentOf, gapsOf, isChronological, segmentsFromCuts } from './segments.ts'
 import type { ClipProject, Span } from './types.ts'
 
-export type RoughReason = 'head' | 'tail' | 'pause' | 'filler'
+export const ROUGH_REASONS = ['head', 'tail', 'pause', 'filler'] as const
+export type RoughReason = (typeof ROUGH_REASONS)[number]
 
 export interface RoughCut {
   readonly reason: RoughReason
@@ -32,6 +33,19 @@ export interface RoughInput {
   readonly peakAt: number
 }
 
+/** What «Sgrossa» has learned from the user's choices (spec M8); the defaults until enough are on record. */
+export interface RoughTuning {
+  /** Shortest pause, words taken out and before the breaths, worth proposing a cut for. */
+  readonly minPause: number
+  /**
+   * Kinds of cut the user almost always turns off: still proposed (so a change of habit is heard), but turned
+   * off from the start.
+   */
+  readonly offByDefault: readonly RoughReason[]
+  /** How many choices the tuning was learned from. */
+  readonly samples: number
+}
+
 /** Shortest clip worth opening on a later sentence for (TikTok's floor). */
 const TARGET_MIN_SECONDS = 15
 /** Air kept after the reaction's last word, so the moment lands. */
@@ -48,10 +62,13 @@ const MAX_REACTION_SECONDS = 3
 const MIN_PAUSE_SECONDS = 0.35
 const EPSILON = 1e-6
 
+export const ROUGH_BREATH_SECONDS = BREATH_SECONDS
+export const DEFAULT_ROUGH_TUNING: RoughTuning = { minPause: MIN_PAUSE_SECONDS, offByDefault: [], samples: 0 }
+
 const round3 = (value: number): number => Math.round(value * 1000) / 1000
 
 /** End of what the streamer says at the reaction moment; the moment itself when nobody speaks. */
-function reactionEnd(words: readonly SpeechWord[], at: number): number {
+export function reactionEnd(words: readonly SpeechWord[], at: number): number {
   const first = words.findIndex((w) => w.end > at && w.start <= at + REACTION_LEAD_SECONDS)
   if (first < 0) return at
   let end = (words[first] as SpeechWord).end
@@ -63,11 +80,11 @@ function reactionEnd(words: readonly SpeechWord[], at: number): number {
 }
 
 /** Pauses with the words inside them taken out, long enough to cut, with a breath kept on each side. */
-function pauseCuts(map: SpeechMap): Span[] {
+function pauseCuts(map: SpeechMap, minPause: number): Span[] {
   return map.pauses.flatMap((pause) => {
     const words = map.words.filter((w) => w.end > pause.start && w.start < pause.end)
     return keptSpans(pause.start, pause.end, words)
-      .filter((piece) => piece.end - piece.start >= MIN_PAUSE_SECONDS - EPSILON)
+      .filter((piece) => piece.end - piece.start >= minPause - EPSILON)
       .map((piece) => ({ start: round3(piece.start + BREATH_SECONDS), end: round3(piece.end - BREATH_SECONDS) }))
   })
 }
@@ -77,7 +94,7 @@ const within = (span: Span, from: number, to: number): boolean => span.start >= 
 const keptDuration = (extent: Span, cuts: readonly Span[]): number => spansDuration(keptSpans(extent.start, extent.end, cuts))
 
 /** The proposal for a chronological clip; null for a reordered one, whose edges are not a range. */
-export function proposeRoughCut(project: ClipProject, input: RoughInput): RoughProposal | null {
+export function proposeRoughCut(project: ClipProject, input: RoughInput, tuning: RoughTuning = DEFAULT_ROUGH_TUNING): RoughProposal | null {
   if (!isChronological(project)) return null
   const extent = extentOf(project)
   const gaps = gapsOf(project)
@@ -86,7 +103,7 @@ export function proposeRoughCut(project: ClipProject, input: RoughInput): RoughP
 
   const fillers = input.map.words.filter((w) => w.kind === 'filler').map((w): Span => ({ start: w.start, end: w.end }))
   const inner = (from: number): RoughCut[] => [
-    ...pauseCuts(input.map).map((span) => ({ reason: 'pause' as const, span })),
+    ...pauseCuts(input.map, tuning.minPause).map((span) => ({ reason: 'pause' as const, span })),
     ...fillers.map((span) => ({ reason: 'filler' as const, span })),
   ]
     .filter((cut) => within(cut.span, from, tailStart))

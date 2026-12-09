@@ -1,0 +1,36 @@
+{
+  "bulbo": {
+    "file": "bulbo.png",
+    "cell": {
+      "w": 32,
+      "h": 36
+    },
+    "fps": 12,
+    "rows": {
+      "idle": 12,
+      "hype": 8,
+      "peak": 10,
+      "laugh": 8
+    }
+  },
+  "fx": {
+    "file": "fx.png",
+    "cell": {
+      "w": 12,
+      "h": 24
+    },
+    "fps": 12,
+    "rows": {
+      "heart": 6,
+      "arrow": 6,
+      "bolt": 6,
+      "spark": 6,
+      "plus": 6
+    }
+  },
+  "logo": {
+    "file": "logo.png",
+    "w": 66,
+    "h": 28
+  }
+}

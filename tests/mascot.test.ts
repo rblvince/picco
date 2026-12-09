@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FRAME_H, FRAME_W } from '../src/core/ass.ts'
-import { rateAnchor } from '../src/core/chat-panel.ts'
+import { CAPTION_FLOOR, rateAnchor, TEXT_RIGHT } from '../src/core/chat-panel.ts'
 import { BADGE_AT, badgeLanding } from '../src/core/diretta.ts'
 import { SAFE_ZONES } from '../src/core/edl/safe-zones.ts'
 import { loadManifest } from '../src/core/mascot-manifest.ts'
@@ -44,9 +44,9 @@ describe('mascotTimeline', () => {
 
   it('peak window runs from peak-0.2 to peak+1.4, then laugh for 2 s', () => {
     const windows = bulbo(run())
-    const peak = windows.find((w) => w.row === 'peak')
+    const peak = windows.filter((w) => w.row === 'peak')
     const laugh = windows.find((w) => w.row === 'laugh')
-    expect([peak?.start, peak?.end]).toEqual([10 - PEAK_LEAD, 10 + PEAK_TAIL])
+    expect([peak[0]?.start, peak.at(-1)?.end]).toEqual([10 - PEAK_LEAD, 10 + PEAK_TAIL])
     expect([laugh?.start, laugh?.end]).toEqual([11.4, 13.4])
   })
 
@@ -104,6 +104,13 @@ describe('mascotTimeline', () => {
     }
   })
 
+  it('hearts and arrows never rise over the captions: their highest pixel stays under the caption floor', () => {
+    const rising = fx(run({ rate: hypeRate }), 'heart', 'arrow')
+    expect(rising.length).toBeGreaterThan(0)
+    /** The arrow's first lit row in fx.png is row 2, the heart's row 4. */
+    rising.forEach((a) => expect(a.y + 2 * a.scale).toBeGreaterThanOrEqual(CAPTION_FLOOR))
+  })
+
   it('4 to 6 bolts/sparks around the stamp at the peak', () => {
     const sparks = fx(run(), 'bolt', 'spark')
     expect(sparks.length).toBeGreaterThanOrEqual(4)
@@ -139,9 +146,28 @@ describe('mascotTimeline', () => {
   })
 
   it('peak jump stays inside the frame', () => {
-    const peak = bulbo(run()).find((w) => w.row === 'peak') as Appearance
-    expect(peak.scale).toBe(SCALE)
-    expectInSafeZones(peak, manifest.bulbo.cell)
+    bulbo(run()).filter((w) => w.row === 'peak').forEach((step) => {
+      expect(step.scale).toBe(SCALE)
+      expectInSafeZones(step, manifest.bulbo.cell)
+    })
+  })
+
+  it('at the peak the Bulbo hops toward the stamp in an arc and lands back in its column', () => {
+    const windows = bulbo(run())
+    const home = windows[0] as Appearance
+    const steps = windows.filter((w) => w.row === 'peak')
+    expect(steps.length).toBeGreaterThan(2)
+    const apex = steps.reduce((high, step) => (step.y < high.y ? step : high))
+    expect(apex.y).toBeLessThan(home.y)
+    expect(Math.abs(apex.x - base.stampAt.x)).toBeLessThan(Math.abs(home.x - base.stampAt.x))
+    expect([steps[0]?.x, steps[0]?.y]).toEqual([home.x, home.y])
+    expect([steps.at(-1)?.x, steps.at(-1)?.y]).toEqual([home.x, home.y])
+    /** One animation over the whole hop: every step counts its frames from the window's start. */
+    steps.forEach((step) => expect(step.clock).toBe(10 - PEAK_LEAD))
+    /** The peak row is lit from its cell's first row: the hop never climbs over the captions. */
+    steps.forEach((step) => expect(step.y).toBeGreaterThanOrEqual(CAPTION_FLOOR))
+    /** Its first lit column is the cell's 4th: leaning, it stays clear of the chat text. */
+    steps.forEach((step) => expect(step.x + 3 * step.scale).toBeGreaterThanOrEqual(TEXT_RIGHT))
   })
 
   it('is reproducible: the same input gives the same timeline', () => {

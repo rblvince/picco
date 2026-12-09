@@ -1,5 +1,5 @@
 import { FRAME_H, FRAME_W } from './ass.ts'
-import { MASCOT_BOX, rateAnchor } from './chat-panel.ts'
+import { CAPTION_FLOOR, MASCOT_BOX, rateAnchor, TEXT_RIGHT } from './chat-panel.ts'
 import type { CountStep } from './chat-scene.ts'
 import { badgeLanding, type Point } from './diretta.ts'
 import { SAFE_ZONES } from './edl/safe-zones.ts'
@@ -22,6 +22,8 @@ export interface Appearance {
   readonly scale: number
   /** Loop the row's frames for the whole window, or play them once and hold the last. */
   readonly loop: boolean
+  /** When the row's frames start counting, if not at `start`: the steps of one move share one animation. */
+  readonly clock?: number
 }
 
 export interface MascotInput {
@@ -47,8 +49,16 @@ const LOGO_SCALE = 3
 const HYPE_FX_EVERY = 0.35
 /** Fixed offsets (x, y from the Bulbo's cell) for the hype decorations, used in turn. */
 const HYPE_FX_SPOTS: readonly Point[] = [{ x: -10, y: -70 }, { x: 110, y: -90 }, { x: 50, y: -110 }, { x: 130, y: -60 }, { x: 10, y: -100 }]
+/** The highest lit row of the heart and arrow cells in fx.png (the arrow's): it must stay under the captions. */
+const RISING_FX_TOP_ROW = 2
 /** Bolts and sparks around the stamp: offsets of their centres from it, alternating bolt and spark. */
 const STAMP_FX_SPOTS: readonly Point[] = [{ x: -230, y: -90 }, { x: 220, y: -110 }, { x: -200, y: 100 }, { x: 235, y: 80 }, { x: 0, y: -175 }]
+/** The hop at the peak: how long the arc lasts, in how many steps it is drawn, how far it leans toward the stamp. */
+const HOP_SECONDS = 0.6
+const HOP_STEPS = 6
+const HOP_LEAN = 48
+/** The first lit column of the peak row in bulbo.png: leaning, it must not cross the chat text's edge. */
+const BULBO_LIT_LEFT = 3
 const STAMP_FX_STAGGER = 0.08
 const STAMP_FX_SECONDS = 1.1
 
@@ -148,7 +158,8 @@ function hypeFx(moodList: readonly Mood[], cells: Cells, duration: number): Appe
       const row: FxRow = index % 2 === 0 ? 'heart' : 'arrow'
       index += 1
       const start = mood.start + k * HYPE_FX_EVERY
-      const spot = placeInSafe(home.x + offset.x, home.y + offset.y, size.w, size.h)
+      const floor = CAPTION_FLOOR - RISING_FX_TOP_ROW * SCALE
+      const spot = placeInSafe(home.x + offset.x, Math.max(floor, home.y + offset.y), size.w, size.h)
       return fxAt(row, clampSpan({ start, end: start + cells.fxSeconds }, duration), spot, false)
     }).filter(alive)
   })
@@ -210,6 +221,31 @@ function cellsOf(): Cells {
   }
 }
 
+/**
+ * The peak window as a hop: at home until the peak, then an arc leaning toward the stamp and back to the column,
+ * then at home until the window ends. It never climbs over the captions nor leans over the chat text, so the arc is
+ * short by design: mostly a jump up, with what lean the text's edge leaves.
+ */
+function hop(mood: Mood, peak: number, home: Point, stampAt: Point, cells: Cells): Appearance[] {
+  const w = cells.bulbo.w * SCALE
+  const h = cells.bulbo.h * SCALE
+  const rise = Math.max(0, home.y - CAPTION_FLOOR)
+  const textEdge = TEXT_RIGHT - BULBO_LIT_LEFT * SCALE
+  const lean = Math.max(Math.sign(stampAt.x - home.x) * HOP_LEAN, Math.min(0, textEdge - home.x))
+  const step = HOP_SECONDS / HOP_STEPS
+  const at = (u: number): Point => placeInSafe(
+    Math.round(home.x + lean * Math.sin(Math.PI * u)), Math.round(home.y - rise * 4 * u * (1 - u)), w, h,
+  )
+  const arc = Array.from({ length: HOP_STEPS }, (_, k) => ({ start: peak + k * step, end: peak + (k + 1) * step, spot: at((k + 0.5) / HOP_STEPS) }))
+  const spans = [{ start: mood.start, end: peak, spot: home }, ...arc, { start: peak + HOP_SECONDS, end: mood.end, spot: home }]
+  return spans
+    .map(({ start, end, spot }) => ({ start: Math.max(mood.start, start), end: Math.min(mood.end, end), spot }))
+    .filter((span) => span.end > span.start)
+    .map((span): Appearance => ({
+      sheet: 'bulbo', row: 'peak', start: span.start, end: span.end, ...span.spot, scale: SCALE, loop: false, clock: mood.start,
+    }))
+}
+
 /** Everything the mascot layer shows over a clip of `input.duration` output seconds. */
 export function mascotTimeline(input: MascotInput): Appearance[] {
   if (!(input.duration > 0)) return []
@@ -217,9 +253,9 @@ export function mascotTimeline(input: MascotInput): Appearance[] {
   const peak = peakOf(input)
   const moodList = moods(input, peak)
   const home = bulboSpot(cells)
-  const bulbo = moodList.map((mood): Appearance => ({
-    sheet: 'bulbo', row: mood.row, start: mood.start, end: mood.end, ...home, scale: SCALE, loop: mood.row !== 'peak',
-  }))
+  const bulbo = moodList.flatMap((mood): Appearance[] => (mood.row === 'peak' && peak !== null
+    ? hop(mood, peak, home, input.stampAt, cells)
+    : [{ sheet: 'bulbo', row: mood.row, start: mood.start, end: mood.end, ...home, scale: SCALE, loop: true }]))
   const effects = capFx([
     ...hypeFx(moodList, cells, input.duration),
     ...plusFx(input.rate, cells, input.duration),

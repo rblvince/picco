@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { access, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PICTURE_H } from '../core/chat-panel.ts'
+import { CAPTION_FLOOR, PICTURE_H } from '../core/chat-panel.ts'
 import { chatFeed, chatRate, type TimedMessage } from '../core/chat-scene.ts'
 import { shiftSpans, spanOffsets, type Span } from '../core/cuts.ts'
 import { BADGE_AT, gameBoxOf } from '../core/diretta.ts'
@@ -63,8 +63,6 @@ async function captionCues(source: string, kept: readonly Span[], clip: RunClip,
 const PANEL_PRESETS: ReadonlySet<ClipProject['preset']> = new Set(['cinema', 'split'])
 /** The panel takes a new line this often at most: fast enough to feel live, slow enough to read. */
 const PANEL_EVERY = 0.35
-/** The captions sit just above the bottom edge of the picture. */
-const CAPTION_LIFT = 40
 /** The stamp shows the reaction's count as it stands while the stamp is up. */
 const REACTION_SECONDS = 1.2
 
@@ -146,7 +144,7 @@ async function assScript(project: ClipProject, clip: RunClip, source: string, de
     signature,
     layers,
     emphasisSeconds: emphasisTimes(project),
-    captionBottom: hasPanel(project) ? PICTURE_H - CAPTION_LIFT : null,
+    captionBottom: hasPanel(project) ? CAPTION_FLOOR : null,
   })
 }
 

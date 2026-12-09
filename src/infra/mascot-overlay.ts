@@ -27,7 +27,7 @@ function cropOf(spec: SheetSpec, appearance: Appearance): string {
   const { w, h } = spec.cell
   const row = appearance.row as string
   const frames = spec.rows[row] as number
-  const tick = `floor((t-${num(appearance.start)})*${spec.fps})`
+  const tick = `floor((t-${num(appearance.clock ?? appearance.start)})*${spec.fps})`
   const frame = appearance.loop ? `mod(${tick},${frames})` : `min(${tick},${frames - 1})`
   return `crop=${w}:${h}:'${w}*${frame}':${rowIndex(spec, row) * h}`
 }

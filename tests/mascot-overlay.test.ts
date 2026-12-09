@@ -35,6 +35,11 @@ describe('mascotChain', () => {
     expect(chain).not.toContain('mod(')
   })
 
+  it('counts the frames of a step of the hop from its clock, so the row plays on across the steps', () => {
+    const step: Appearance = { ...bulboPeak, start: 10.1, end: 10.2, loop: false, clock: 9.8 }
+    expect(mascotChain([step], 3, '[base]', '[v]')).toContain("'32*min(floor((t-9.8)*12),9)'")
+  })
+
   it('feeds several uses of one sheet from a single split input', () => {
     const chain = mascotChain([bulboPeak, { ...bulboPeak, row: 'laugh', start: 11.4, end: 13.4 }, heart, logo], 3, '[base]', '[v]')
     expect(chain).toContain('[3:v]split=2')

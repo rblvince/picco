@@ -17,6 +17,8 @@ export interface PanelBox {
 /** The picture takes the frame down to here; the panel fills the band under it to the frame's edge. */
 export const PICTURE_H = 1160
 export const CHAT_PANEL: PanelBox = { y: PICTURE_H, height: FRAME_H - PICTURE_H }
+/** Where the captions' bottom edge sits when the chat panel is under the picture: nothing of ours rises above it. */
+export const CAPTION_FLOOR = PICTURE_H - 40
 
 export interface PanelInput {
   readonly lines: readonly FeedLine[]
@@ -29,7 +31,8 @@ const INSET = 48
 /** Where the Bulbo mascot rests (output px): a column at the panel's right, clear of TikTok's buttons and bar. */
 export const MASCOT_BOX = { x: 780, y: 1250, w: 144, h: 150 } as const
 /** Text stops before the mascot's column (which is itself clear of TikTok's like and share buttons). */
-const TEXT_RIGHT = MASCOT_BOX.x - 20
+/** Where the chat lines stop, to leave the Bulbo's column free. */
+export const TEXT_RIGHT = MASCOT_BOX.x - 20
 /** Text stops above TikTok's caption and username, which cover the bottom of the panel. */
 const TEXT_BOTTOM = FRAME_H - SAFE_ZONES.bottom
 const RULE_H = 6

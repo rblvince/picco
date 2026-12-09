@@ -70,9 +70,9 @@ L'editor resta, ma solo per le eccezioni (**Ritocca**): non è più un passaggio
   liscio entro la velocità massima; tremolio sotto la soglia → ignorato; nessun volto → `wide`.
 
 ### S4 — Sottotitoli nuovi (`core/subtitles.ts`)
-- **Fix delle parole attaccate:** prima il test di regressione, poi un margine o uno spazio fisso
+- **Fix delle parole attaccate** (fatto): prima il test di regressione, poi un margine o uno spazio fisso
   `\h` attorno alla parola attiva.
-- Al massimo 3 parole per schermata, corpo circa 2,5 volte quello attuale, nel terzo inferiore
+- Al massimo 3 parole e 16 caratteri per schermata, corpo da 104 a 144 (+40%: di più non entra in 1080 px), nel terzo inferiore
   *sopra* il video e dentro `SAFE_ZONES`.
 
 ### S5 — Interfaccia leggera e voce pulita

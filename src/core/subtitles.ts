@@ -24,7 +24,14 @@ export interface CueOptions {
   readonly maxChars: number
 }
 
-export const DEFAULT_CUE_OPTIONS: CueOptions = { maxWords: 3, maxGapSeconds: 0.6, maxChars: 22 }
+/** At most 3 short words: at the large caption size a longer line would not fit the 1080 px frame. */
+export const DEFAULT_CUE_OPTIONS: CueOptions = { maxWords: 3, maxGapSeconds: 0.6, maxChars: 16 }
+
+/**
+ * Between two words: two hard spaces. The spoken word sits in a thick yellow block whose border would
+ * cover a single space and glue it to its neighbours («SONOPASSIVO»); hard spaces never collapse or wrap.
+ */
+export const CAPTION_GAP = '\\h\\h'
 
 const MS_PER_SECOND = 1000
 /** Whisper timestamps are millisecond-precise; rounding keeps float noise out of the output. */
@@ -125,7 +132,7 @@ const HEADER = [
   '',
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-  'Style: Caption,Barlow Condensed Black,104,&H00FFFFFF,&H00FFFFFF,&H00120C0D,&H80000000,0,-1,0,0,100,100,1,0,1,6,4,2,60,60,470,1',
+  'Style: Caption,Barlow Condensed Black,144,&H00FFFFFF,&H00FFFFFF,&H00120C0D,&H80000000,0,-1,0,0,100,100,1,0,1,6,4,2,60,60,470,1',
   `Style: Bar,Arial,20,&H00${PICCO_YELLOW_BGR},&H00${PICCO_YELLOW_BGR},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
   ...SIGNATURE_STYLES,
   ...EDL_STYLES,
@@ -145,7 +152,7 @@ function cueLines(cue: Cue, signature: Signature | undefined, emphases: readonly
       if (i === index) return `${highlight(strong ? STRONG_POP_SCALE : POP_SCALE, rest)}${t}{\\r}`
       return keywords[i] ? keywordInk(t) : t
     }
-    const text = words.map(shown).join(' ')
+    const text = words.map(shown).join(CAPTION_GAP)
     return `Dialogue: 0,${formatAssTime(word.start)},${formatAssTime(end)},Caption,,0,0,0,,${text}`
   })
 }

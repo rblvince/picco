@@ -172,7 +172,7 @@ describe('renderClip', () => {
 
       expect(calls.map((c) => c.cmd)).toEqual(['ffmpeg', 'whisper-cli', 'ffmpeg'])
       expect(calls[0]!.args).toContain(join(dir, 'clip-01.source.mp4'))
-      expect(ass).toMatch(/Dialogue: 0,0:00:01\.00,0:00:01\.40,Caption,,0,0,0,,\{[^}]*\\3c&H1AE0FF&[^}]*\}CIAO\{\\r\} RAGAZZI/)
+      expect(ass).toMatch(/Dialogue: 0,0:00:01\.00,0:00:01\.40,Caption,,0,0,0,,\{[^}]*\\3c&H1AE0FF&[^}]*\}CIAO\{\\r\}\\h\\hRAGAZZI/)
       expect(ass).toMatch(/^Dialogue: 1,0:00:00\.00,.*,Bar,/m)
       expect(ass).toMatch(/,DBlack,.*PICCO$/m)
       expect(ass).toMatch(/,DBold,.*CHAT$/m)

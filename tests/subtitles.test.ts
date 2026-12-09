@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildAss,
+  CAPTION_GAP,
   clipWords,
+  DEFAULT_CUE_OPTIONS,
   formatAssTime,
   groupCues,
   parseWhisperWords,
@@ -81,6 +83,26 @@ describe('formatAssTime', () => {
   })
 })
 
+describe('caption readability (house style S4)', () => {
+  const lines = dialogues(buildAss(groupCues([w('sono', 0, 0.4), w('passivo', 0.5, 0.9), w('scoprami', 1, 1.4)], opts)))
+
+  it('keeps a wide gap around the spoken word, so its yellow block never touches a neighbour', () => {
+    expect(CAPTION_GAP).toBe('\\h\\h')
+    expect(lines[1]).toMatch(/,SONO\\h\\h\{[^}]*\}PASSIVO\{\\r\}\\h\\hSCOPRAMI$/)
+    for (const line of lines) expect(line.split(',').at(-1)).not.toMatch(/[^h] [^\\]/)
+  })
+
+  it('draws the captions large, in the size the short-video apps use', () => {
+    const style = buildAss([]).split('\n').find((line) => line.startsWith('Style: Caption,'))
+    expect(Number(style?.split(',')[2])).toBeGreaterThanOrEqual(140)
+  })
+
+  it('keeps a cue short enough to fit one line at that size', () => {
+    expect(DEFAULT_CUE_OPTIONS.maxWords).toBeLessThanOrEqual(3)
+    expect(DEFAULT_CUE_OPTIONS.maxChars).toBeLessThanOrEqual(16)
+  })
+})
+
 describe('buildAss', () => {
   const ass = buildAss(groupCues([w('ciao', 0, 0.5), w('chat', 0.5, 1.2)], opts))
 
@@ -99,9 +121,9 @@ describe('buildAss', () => {
     const lines = dialogues(ass)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toContain('0:00:00.00,0:00:00.50')
-    expect(lines[0]).toMatch(/\{\\c&H[0-9A-F]{6}&[^}]*\}CIAO\{\\r\} CHAT$/)
+    expect(lines[0]).toMatch(/\{\\c&H[0-9A-F]{6}&[^}]*\}CIAO\{\\r\}\\h\\hCHAT$/)
     expect(lines[1]).toContain('0:00:00.50,0:00:01.20')
-    expect(lines[1]).toMatch(/CIAO \{\\c&H[0-9A-F]{6}&[^}]*\}CHAT\{\\r\}$/)
+    expect(lines[1]).toMatch(/CIAO\\h\\h\{\\c&H[0-9A-F]{6}&[^}]*\}CHAT\{\\r\}$/)
   })
 
   it('neutralises ASS override characters coming from the transcript', () => {

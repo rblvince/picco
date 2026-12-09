@@ -227,7 +227,8 @@ export interface PeakReaction {
 const STAMP = { size: 150, from: 165, tilt: -4, slamMs: 140, holdMs: 1200, flyMs: 220, padX: 44, padY: 18 }
 const REACTION = { size: 66, gap: 34, delayMs: 160, popMs: 120 }
 const BADGE = { size: 46, dot: 9, scale: 31, pulseMs: 500, maxPulses: 80 }
-const BADGE_AT: Point = { x: MARGIN + 40, y: SAFE_ZONES.top + 34 }
+/** Where the corner badge sits: its left edge is 40 px left of x, y is its middle. */
+export const BADGE_AT: Point = { x: MARGIN + 40, y: SAFE_ZONES.top + 34 }
 
 const ms = (seconds: number): number => Math.round(seconds * 1000)
 
@@ -286,9 +287,14 @@ function badgeLines(start: number, duration: number): string[] {
  * The peak as an event: IL PICCO slams in at `at` (the middle of the picture), the chat's loudest reaction pops
  * under it, then the stamp flies into a corner badge with a pulsing live dot that stays to the end.
  */
+/** When the stamp, having held and flown, lands in the corner badge. */
+export function badgeLanding(peak: number): number {
+  return peak + (STAMP.holdMs + STAMP.flyMs) / 1000
+}
+
 export function peakLines(peak: number, duration: number, at: Point, reaction: PeakReaction | null): string[] {
   if (peak >= duration) return []
-  const landed = peak + (STAMP.holdMs + STAMP.flyMs) / 1000
+  const landed = badgeLanding(peak)
   const stampEnd = Math.min(duration, landed)
   return [
     ...stampLines(peak, stampEnd, at),

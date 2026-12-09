@@ -5,6 +5,7 @@ import { clipHref, parseRoute } from '../../web/src/lib/route.ts'
 import {
   clipFlags,
   currentStep,
+  houseEditing,
   latestJobs,
   neighbour,
   runProgress,
@@ -96,6 +97,15 @@ describe('currentStep', () => {
     expect(currentStep(clip({ status: 'approved', subtitles: true }))).toBe('publish')
   })
 
+  it('stays on review while the house style is editing the approved clip', () => {
+    expect(currentStep(clip({ status: 'approved', editing: 'queued' }))).toBe('review')
+    expect(currentStep(clip({ status: 'approved', editing: 'editing' }))).toBe('review')
+  })
+
+  it('offers the retouch step when the automatic edit failed', () => {
+    expect(currentStep(clip({ status: 'approved', editing: 'failed' }))).toBe('trim')
+  })
+
   it('stays on review for analysis-only clips', () => {
     expect(currentStep(clip({ status: 'approved', file: null }))).toBe('review')
   })
@@ -176,5 +186,18 @@ describe('toggleReason', () => {
 
   it('keeps at most three, dropping the oldest', () => {
     expect(toggleReason(['duplicate', 'weak-audio', 'off-topic'], 'other')).toEqual(['weak-audio', 'off-topic', 'other'])
+  })
+})
+
+describe('houseEditing', () => {
+  it('is true while the clip waits for or goes through the house edit', () => {
+    expect(houseEditing(clip({ editing: 'queued' }))).toBe(true)
+    expect(houseEditing(clip({ editing: 'editing' }))).toBe(true)
+  })
+
+  it('is false when nothing is pending or the edit failed', () => {
+    expect(houseEditing(clip())).toBe(false)
+    expect(houseEditing(clip({ editing: null }))).toBe(false)
+    expect(houseEditing(clip({ editing: 'failed' }))).toBe(false)
   })
 })

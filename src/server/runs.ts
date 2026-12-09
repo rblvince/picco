@@ -7,6 +7,7 @@ import type { Bucket, Peak } from '../core/types.ts'
 import type { Layout } from '../infra/vertical.ts'
 import { MAX_CAPTION_LENGTH } from '../core/caption.ts'
 import { HttpError } from './errors.ts'
+import type { HouseEditState } from './house-edit.ts'
 import { clipStatusSchema, layoutSchema, rejectReasonsSchema, type ClipStatus } from './schemas.ts'
 import type { RejectReason } from '../core/reject-reasons.ts'
 
@@ -91,6 +92,8 @@ export interface RunClip {
   readonly version: number
   /** Set by the API while a render of this clip is in flight; never stored. */
   readonly rendering?: boolean
+  /** Set by the API: where the clip is in the house-style edit queue (S6), null when nothing is pending. */
+  readonly editing?: HouseEditState | null
 }
 
 export interface RunDetail extends Omit<RunSummary, 'clipCount' | 'approvedCount'> {

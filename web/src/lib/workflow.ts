@@ -23,9 +23,15 @@ export function clipFlags(clip: RunClip, job: PublishJob | null | undefined): Cl
   }
 }
 
-/** The next decision for a clip: approve it, then give it a subtitled render, then publish. */
+/** True while the server is editing the approved clip in the house style (queued or running). */
+export const houseEditing = (clip: RunClip): boolean => clip.editing === 'queued' || clip.editing === 'editing'
+
+/**
+ * The next decision for a clip: approve it, and the house style edits it; then publish. Retouching by hand
+ * is the fallback when there is no subtitled render yet and the automatic edit is not under way.
+ */
 export function currentStep(clip: RunClip): Step {
-  if (clip.file === null || clip.status !== 'approved') return 'review'
+  if (clip.file === null || clip.status !== 'approved' || houseEditing(clip)) return 'review'
   return clip.subtitles ? 'publish' : 'trim'
 }
 

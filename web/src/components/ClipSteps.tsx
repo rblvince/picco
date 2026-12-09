@@ -2,13 +2,13 @@ import type { RunClip } from '../lib/api.ts'
 import { formatClock, formatPrecise } from '../lib/format.ts'
 import { MAX_REJECT_REASONS, REJECT_REASONS, type RejectReason } from '../../../src/core/reject-reasons.ts'
 import { LAYOUT_LABELS, REJECT_REASON_LABELS } from '../lib/labels.ts'
-import { stepAvailable, STEPS, type ClipFlags, type Step } from '../lib/workflow.ts'
+import { houseEditing, stepAvailable, STEPS, type ClipFlags, type Step } from '../lib/workflow.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Button, Kbd } from './ui.tsx'
 
 const STEP_META: Record<Step, { readonly label: string; readonly icon: IconName }> = {
   review: { label: 'Rivedi', icon: 'eye' },
-  trim: { label: 'Monta', icon: 'scissors' },
+  trim: { label: 'Ritocca', icon: 'scissors' },
   publish: { label: 'Pubblica', icon: 'send' },
 }
 
@@ -22,7 +22,7 @@ interface StepNavProps {
   readonly onStep: (step: Step) => void
 }
 
-/** Rivedi → Monta → Pubblica: the current step is the yellow sign, finished ones carry a check. */
+/** Rivedi → Ritocca → Pubblica: the current step is the yellow sign, finished ones carry a check. */
 export function StepNav({ clip, flags, step, onStep }: StepNavProps) {
   return (
     <ol className="grid grid-cols-3 gap-1">
@@ -92,22 +92,38 @@ export function ReviewStep({ clip, busy, rendering, onStatus, onReason, onNext }
         </Button>
       </div>
       {clip.status === 'rejected' && <ReasonChips selected={clip.reasons} busy={busy} onReason={onReason} />}
-      {rendering && (
-        <p aria-live="polite" className="text-sm text-info">
-          Render in corso: la clip si aggiorna da sola quando ha finito.
-        </p>
-      )}
+      <EditNote clip={clip} rendering={rendering} />
       {clip.file === null ? (
         <p className="text-sm text-ink-2">Clip non tagliata (solo analisi): si può solo approvare o scartare.</p>
-      ) : approved ? (
+      ) : approved && houseEditing(clip) ? null : approved ? (
         <Button tone="sign" size="lg" className="w-full justify-between" onClick={onNext}>
-          {clip.subtitles ? 'Avanti: pubblica' : 'Avanti: ritaglia e sottotitola'}
+          {clip.subtitles ? 'Avanti: pubblica' : 'Ritocca a mano'}
           <Icon name="arrowRight" className="size-5" />
         </Button>
       ) : (
-        <p className="text-sm text-ink-2">Approvi la clip per passare al ritaglio e alla pubblicazione.</p>
+        <p className="text-sm text-ink-2">Approvi la clip: Picco la monta da solo nello stile di casa, poi si pubblica.</p>
       )}
     </div>
+  )
+}
+
+/** What the server is doing with the clip: the house-style edit, a hand render, or a failed edit. */
+function EditNote({ clip, rendering }: { readonly clip: RunClip; readonly rendering: boolean }) {
+  const text =
+    clip.editing === 'queued'
+      ? 'In coda per il montaggio nello stile di casa: parte appena finisce la clip prima.'
+      : clip.editing === 'editing'
+        ? 'In montaggio nello stile di casa: la clip si aggiorna da sola quando è pronta.'
+        : clip.editing === 'failed'
+          ? 'Il montaggio automatico non è riuscito: può ritoccarla a mano o approvarla di nuovo per riprovare.'
+          : rendering
+            ? 'Render in corso: la clip si aggiorna da sola quando ha finito.'
+            : null
+  if (!text) return null
+  return (
+    <p aria-live="polite" className={`text-sm ${clip.editing === 'failed' ? 'text-stop' : 'text-info'}`}>
+      {text}
+    </p>
   )
 }
 

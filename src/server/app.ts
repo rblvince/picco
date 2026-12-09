@@ -5,6 +5,7 @@ import { parseVodId } from '../infra/twitch.ts'
 import type { CaptionWriter } from './caption-writer.ts'
 import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
+import { createHouseEditor, isHandEdited, presetContextOf, type HouseEditor } from './house-edit.ts'
 import { type LibraryFeature, libraryRouter, syncApproval } from './library-routes.ts'
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
@@ -12,7 +13,7 @@ import { getRun, listRuns, mediaPath, readAnalysis, updateClipEdit } from './run
 import { roughVerdictsBodySchema, type RoughTasteFeature } from './rough-taste.ts'
 import type { TasteFeature } from './taste.ts'
 import type { ClipProject } from '../core/edl/types.ts'
-import type { ProjectPreviewRequest } from './project-render.ts'
+import { clipOf, type ProjectPreviewRequest } from './project-render.ts'
 import type { ClipSpeech } from './speech.ts'
 import {
   newRunSchema,
@@ -70,6 +71,8 @@ export interface AppDeps {
   readonly taste?: TasteFeature
   /** What «Sgrossa» learns from the applied proposals; omitted, its routes answer 503. */
   readonly roughTaste?: RoughTasteFeature
+  /** Approving a clip edits and renders it in the house style (needs `projects`); off, approving only records. */
+  readonly houseStyle?: boolean
 }
 
 /** Blocks DNS-rebinding: a hostile page resolving its own domain to 127.0.0.1 sends a foreign Host. */
@@ -146,6 +149,41 @@ function previewTask(deps: AppDeps, runId: string, rank: number, body: unknown):
 
 const renderKey = (runId: string, rank: number): string => `${runId}#${rank}`
 
+interface HouseWiring {
+  readonly root: string
+  readonly rendering: Set<string>
+  readonly refreshOutbox: (runId: string, rank: number) => Promise<void>
+}
+
+/** The queue that edits approved clips, sharing the render lock with the editor's own renders. */
+function houseEditorOf(deps: AppDeps, wiring: HouseWiring): HouseEditor | null {
+  const projects = deps.projects
+  if (!deps.houseStyle || !projects) return null
+  const { root, rendering } = wiring
+  return createHouseEditor({
+    open: projects.open,
+    handEdited: async (runId, rank, project) => isHandEdited((await clipOf(root, runId, rank)).clip, project),
+    save: projects.save,
+    render: projects.render,
+    speech: projects.speech,
+    context: async (runId, rank, project) => {
+      const { run, clip } = await clipOf(root, runId, rank)
+      return presetContextOf(run, clip, project)
+    },
+    tuning: async () => deps.roughTaste?.tuning(),
+    lock: (key) => {
+      if (rendering.has(key)) return false
+      rendering.add(key)
+      return true
+    },
+    unlock: (key) => {
+      rendering.delete(key)
+    },
+    done: wiring.refreshOutbox,
+    logError: deps.logError ?? (() => {}),
+  })
+}
+
 function apiRouter(deps: AppDeps, root: string): express.Router {
   const api = express.Router()
   /** Clips with a render in flight: a second one would redo minutes of work and race on the output file. */
@@ -160,11 +198,16 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     }
   }
   let previewsRunning = 0
+  const house = houseEditorOf(deps, { root, rendering, refreshOutbox })
 
   api.get('/runs', async (_req, res) => ok(res, await listRuns(root)))
   api.get('/runs/:id', async (req, res) => {
     const run = await getRun(root, req.params.id)
-    const clips = run.clips.map((clip) => ({ ...clip, rendering: rendering.has(renderKey(run.id, clip.rank)) }))
+    const clips = run.clips.map((clip) => ({
+      ...clip,
+      rendering: rendering.has(renderKey(run.id, clip.rank)),
+      editing: house?.state(run.id, clip.rank) ?? null,
+    }))
     ok(res, { ...run, clips })
   })
 
@@ -204,7 +247,10 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     const clip = await updateClipEdit(root, req.params.id, rank, { ...decision, ...(caption !== undefined && { caption }) })
     if (status && deps.library) await syncApproval(deps.library, { runId: req.params.id, rank }, status)
     if (status || caption !== undefined) await refreshOutbox(req.params.id, rank)
-    ok(res, clip)
+    if (status === 'approved') house?.enqueue(req.params.id, rank)
+    else if (status) house?.cancel(req.params.id, rank)
+    // The live state comes back with the decision, so the page starts following the house edit at once.
+    ok(res, { ...clip, rendering: rendering.has(renderKey(req.params.id, rank)), editing: house?.state(req.params.id, rank) ?? null })
   })
 
   api.post('/runs/:id/clips/:rank/captions', async (req, res) => {

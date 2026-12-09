@@ -156,6 +156,7 @@ const app = createApp({
   ...(captions && { captions: captions.writer }),
   library,
   roughTaste: fileRoughTaste(libraryDir, reportDamaged),
+  houseStyle: true,
   taste: createTaste({
     outputRoot,
     measure: (runId) => measureRun(outputRoot, runId, { ffmpeg: bins.ffmpeg, run: encode, subtitles, transcribe }, now),

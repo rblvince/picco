@@ -6,7 +6,7 @@ import { isPublishActive } from '../lib/publish.ts'
 import { startPoll } from '../lib/poll.ts'
 import { clipHref } from '../lib/route.ts'
 import { useAsync } from '../lib/useAsync.ts'
-import { latestJobs, neighbour, runProgress } from '../lib/workflow.ts'
+import { houseEditing, latestJobs, neighbour, runProgress } from '../lib/workflow.ts'
 import { ActivityChart } from './ActivityChart.tsx'
 import { ClipRail } from './ClipRail.tsx'
 import { ClipWorkspace } from './ClipWorkspace.tsx'
@@ -41,7 +41,7 @@ export function RunPage({ id, clip: routeClip }: { readonly id: string; readonly
   const [edited, setEdited] = useState<RunDetail | null>(null)
   const [jobOverlay, setJobOverlay] = useState<Readonly<Record<number, PublishJob>>>({})
   const run = edited ?? loaded.data
-  const anyRendering = run?.clips.some((clip) => clip.rendering) ?? false
+  const anyRendering = run?.clips.some((clip) => clip.rendering === true || houseEditing(clip)) ?? false
   /** Bumped by every local change, so a poll answer requested earlier cannot roll it back. */
   const generation = useRef(0)
   const [pollFailures, setPollFailures] = useState(0)

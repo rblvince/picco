@@ -109,6 +109,17 @@ describe('peakLines', () => {
     expect(peakLines(5, 12, stage, null).some((line) => line.includes('×'))).toBe(false)
   })
 
+  it('leaves the badge to the pixel logo when asked, keeping the stamp and the reaction', () => {
+    const landed = at(5 + 1.42)
+    const startOf = (line: string): string | undefined => line.split(',')[1]
+    const without = peakLines(5, 12, stage, reaction, { badge: false })
+    expect(without.some((line) => startOf(line) === landed)).toBe(false)
+    expect(without.some((line) => textOf(line) === 'IL PICCO')).toBe(true)
+    expect(without.some((line) => textOf(line).includes('CLAMOROSO'))).toBe(true)
+    expect(peakLines(5, 12, stage, reaction, { badge: true })).toEqual(peakLines(5, 12, stage, reaction))
+    expect(peakLines(5, 12, stage, reaction).some((line) => startOf(line) === landed)).toBe(true)
+  })
+
   it('then shrinks into a badge that stays, with a pulsing dot, clear of the TikTok bar', () => {
     const lines = peakLines(5, 12, stage, null)
     const badge = lines.filter((line) => line.split(',')[2] === at(12))

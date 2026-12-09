@@ -292,14 +292,14 @@ export function badgeLanding(peak: number): number {
   return peak + (STAMP.holdMs + STAMP.flyMs) / 1000
 }
 
-export function peakLines(peak: number, duration: number, at: Point, reaction: PeakReaction | null): string[] {
+export function peakLines(peak: number, duration: number, at: Point, reaction: PeakReaction | null, options: { readonly badge: boolean } = { badge: true }): string[] {
   if (peak >= duration) return []
   const landed = badgeLanding(peak)
   const stampEnd = Math.min(duration, landed)
   return [
     ...stampLines(peak, stampEnd, at),
     ...reactionLines(peak, Math.min(duration, peak + STAMP.holdMs / 1000), at, reaction),
-    ...badgeLines(landed, duration),
+    ...(options.badge ? badgeLines(landed, duration) : []),
   ]
 }
 

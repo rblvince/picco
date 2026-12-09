@@ -183,6 +183,38 @@ describe('project renders', () => {
       expect(ass).toMatch(/«NOOO» ×3$/m)
     })
 
+    const BADGE_TEXT = /\\fs46\\fad\(120,0\)\}IL PICCO/
+    const mascotOf = (args: readonly string[]): boolean => args.some((arg) => arg.endsWith('assets/mascot/bulbo.png'))
+
+    it.each(['cinema', 'split'] as const)('puts the Bulbo over a %s clip and the pixel logo in place of the badge', async (preset) => {
+      const project = projectOf()
+      const finish = { ...project.finish, signature: true }
+
+      await renderProject(root, 'run1', 1, { ...project, finish, preset }, deps)
+
+      const args = calls.at(-1)!.args
+      expect(mascotOf(args)).toBe(true)
+      expect(filterOf(args)).toContain('[mzs0]overlay=')
+      expect(args.some((arg) => arg.endsWith('assets/mascot/logo.png'))).toBe(true)
+      expect(ass).toContain('IL PICCO')
+      expect(ass).not.toMatch(BADGE_TEXT)
+    })
+
+    it('keeps the text badge and no mascot over a focus frame', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, signature: true }
+
+      await renderProject(root, 'run1', 1, { ...project, finish, preset: 'focus' }, deps)
+
+      expect(mascotOf(calls.at(-1)!.args)).toBe(false)
+      expect(ass).toMatch(BADGE_TEXT)
+    })
+
+    it('draws no mascot without the signature', async () => {
+      await renderProject(root, 'run1', 1, projectOf({ preset: 'cinema' }), deps)
+      expect(mascotOf(calls.at(-1)!.args)).toBe(false)
+    })
+
     it('seats the captions on the bottom edge of the picture when the chat panel is under it', async () => {
       const project = projectOf()
       const finish = { ...project.finish, subtitles: true }

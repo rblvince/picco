@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { PICTURE_H } from '../core/chat-panel.ts'
 import { chatFeed, chatRate, type TimedMessage } from '../core/chat-scene.ts'
 import { shiftSpans, spanOffsets, type Span } from '../core/cuts.ts'
-import { gameBoxOf } from '../core/diretta.ts'
+import { BADGE_AT, gameBoxOf } from '../core/diretta.ts'
 import { bodyTimeline } from '../core/edl/cold-open.ts'
 import { bodyOutputTime, emphasisTimes } from '../core/edl/rhythm.ts'
 import { cueTimes } from '../core/edl/sound.ts'
@@ -17,7 +17,8 @@ import { layerLines } from '../core/edl/compileAss.ts'
 import { keptSpansOf, outputDuration } from '../core/edl/evaluate.ts'
 import { extentOf, gapsOf } from '../core/edl/segments.ts'
 import type { ClipProject } from '../core/edl/types.ts'
-import { hookText, type Signature } from '../core/signature.ts'
+import { mascotTimeline, type Appearance } from '../core/mascot.ts'
+import { hookText, stampCentre, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans, type Cue } from '../core/subtitles.ts'
 import { isPlainKind, projectArgs, projectPreviewArgs, type Layout } from '../infra/vertical.ts'
 import { transcribeClip } from '../infra/whisper.ts'
@@ -90,11 +91,10 @@ async function clipChat(dir: string, project: ClipProject): Promise<TimedMessage
  * The house signature (spec 2026-12-09): the hook, the peak stamp and, under a cinema or split picture, the
  * chat panel. The clock, the meter and the cards over the picture crowded the frame and fought the captions.
  */
-async function signatureOf(dir: string, project: ClipProject, clip: RunClip): Promise<Signature> {
+function signatureOf(project: ClipProject, clip: RunClip, messages: readonly TimedMessage[], mascot: boolean): Signature {
   // A cold open repeats the moment first: the peak follows the clip proper.
   const { open } = bodyTimeline(project)
   const peakSeconds = bodyOutputTime(project, clip.peakAt)
-  const messages = hasPanel(project) ? await clipChat(dir, project) : []
   const feed = chatFeed(messages, PANEL_EVERY)
   const until = (peakSeconds ?? 0) + REACTION_SECONDS
   const count = feed.highlight?.steps.filter((step) => step.at <= until).at(-1)?.count ?? 0
@@ -109,18 +109,38 @@ async function signatureOf(dir: string, project: ClipProject, clip: RunClip): Pr
     seamSeconds: open > 0 ? open : null,
     panel: hasPanel(project) ? { lines: feed.lines, rate: chatRate(messages, outputDuration(project)) } : null,
     reaction: feed.highlight && peakSeconds !== null && count >= 2 ? { text: feed.highlight.text, count } : null,
+    mascot,
   }
 }
 
+/** The Bulbo's choreography (spec 2026-12-09 "mascotte"), only under a chat panel and with the signature on. */
+function mascotOf(project: ClipProject, clip: RunClip, messages: readonly TimedMessage[]): Appearance[] {
+  if (!project.finish.signature || !hasPanel(project)) return []
+  const duration = outputDuration(project)
+  return mascotTimeline({
+    duration,
+    peakSeconds: bodyOutputTime(project, clip.peakAt),
+    rate: chatRate(messages, duration),
+    stampAt: stampCentre(gameBoxOf(project.layers), true),
+    badgeAt: BADGE_AT,
+  })
+}
+
+/** The chat over the clip, read once, and the mascot it drives. */
+interface ClipChat {
+  readonly messages: readonly TimedMessage[]
+  readonly mascot: readonly Appearance[]
+}
+
 /** The ASS script for karaoke, signature and editor texts; null when the project burns in nothing. */
-async function assScript(dir: string, project: ClipProject, clip: RunClip, source: string, deps: RenderDeps): Promise<string | null> {
+async function assScript(project: ClipProject, clip: RunClip, source: string, deps: RenderDeps, chat: ClipChat): Promise<string | null> {
   const { finish } = project
   const layers = layerLines(project)
   if (!finish.subtitles && !finish.signature && layers.length === 0) return null
   const kept = keptSpansOf(project)
   const cues = finish.subtitles ? await captionCues(source, kept, clip, deps) : []
   const framed = finish.subtitles || finish.signature
-  const signature = finish.signature ? await signatureOf(dir, project, clip) : undefined
+  const signature = finish.signature ? signatureOf(project, clip, chat.messages, chat.mascot.length > 0) : undefined
   return buildAss(cues, {
     durationSeconds: framed ? outputDuration(project) : undefined,
     signature,
@@ -144,13 +164,15 @@ export async function renderProject(root: string, id: string, rank: number, inpu
   const tmp = join(dir, `${clip.file.replace(/\.mp4$/, '')}.render-${randomUUID().slice(0, 8)}.mp4`)
   let assPath: string | undefined
   try {
-    const script = await assScript(dir, project, clip, source, deps)
+    const messages = project.finish.signature && hasPanel(project) ? await clipChat(dir, project) : []
+    const mascot = mascotOf(project, clip, messages)
+    const script = await assScript(project, clip, source, deps, { messages, mascot })
     if (script !== null) {
       assPath = subtitleScriptPath()
       await writeFile(assPath, script)
     }
     const peak = bodyOutputTime(project, clip.peakAt) ?? undefined
-    await deps.run(deps.ffmpeg, projectArgs(source, project, tmp, { subtitlesPath: assPath, peakSeconds: peak, emphasisSeconds: emphasisTimes(project), sounds: cueTimes(project) }))
+    await deps.run(deps.ffmpeg, projectArgs(source, project, tmp, { subtitlesPath: assPath, peakSeconds: peak, emphasisSeconds: emphasisTimes(project), sounds: cueTimes(project), mascot }))
     await rename(tmp, join(dir, clip.file))
   } catch (error: unknown) {
     await rm(tmp, { force: true })

@@ -61,6 +61,8 @@ export interface Signature {
   readonly panel?: { readonly lines: readonly FeedLine[]; readonly rate: readonly CountStep[] } | null
   /** The reaction pinned under the peak stamp. */
   readonly reaction?: PeakReaction | null
+  /** The Bulbo is on screen: its pixel logo takes the corner badge's place. */
+  readonly mascot?: boolean
 }
 
 /** Styles the signature needs, added to the karaoke script. */
@@ -109,7 +111,8 @@ function feedWindow(signature: Signature, duration: number, peak: number | null)
 }
 
 /** Where the peak stamp lands: the middle of the game, of the picture over the chat panel, or of the frame. */
-function stampCentre(game: GameBox | null, withPanel: boolean): Point {
+/** Where IL PICCO slams in: the middle of the game window, or high in the picture. */
+export function stampCentre(game: GameBox | null, withPanel: boolean): Point {
   if (game) return { x: Math.round(game.x + game.width / 2), y: Math.round(game.y + game.height / 2) }
   return { x: FRAME_W / 2, y: Math.round((withPanel ? PICTURE_H : FRAME_H) * STAMP_HEIGHT) }
 }
@@ -126,7 +129,7 @@ export function signatureLines(signature: Signature, duration: number): string[]
     ...(full && game ? gameFrameLines(game, duration) : []),
     ...(signature.hook ? titleLines(signature.hook, signature.hookSlot, duration, signature.loop ?? false) : []),
     ...(signature.panel ? panelLines({ ...signature.panel, peak, duration }) : []),
-    ...(peak !== null ? peakLines(peak, duration, stampCentre(game, Boolean(signature.panel)), signature.reaction ?? null) : []),
+    ...(peak !== null ? peakLines(peak, duration, stampCentre(game, Boolean(signature.panel)), signature.reaction ?? null, { badge: !signature.mascot }) : []),
     ...(full && signature.feed ? feedLines(signature.feed, feedWindow(signature, duration, peak)) : []),
     ...(full && peak !== null && signature.chat ? cardLines(signature.chat, peak, duration, game) : []),
   ]

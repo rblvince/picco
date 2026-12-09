@@ -5,10 +5,11 @@
 import { proposeColdOpen } from '../../../../src/core/edl/cold-open.ts'
 import { EdlError } from '../../../../src/core/edl/ops.ts'
 import { presetCam } from '../../../../src/core/edl/presets.ts'
-import { EMPHASIS_CUT_MESSAGE, withEmphasis, withReactionFocus } from '../../../../src/core/edl/rhythm.ts'
+import { EMPHASIS_CUT_MESSAGE, emphasisTimes, withEmphasis, withReactionFocus } from '../../../../src/core/edl/rhythm.ts'
 import { MAX_EMPHASES } from '../../../../src/core/edl/schema.ts'
 import type { ClipProject } from '../../../../src/core/edl/types.ts'
 import type { Layout } from '../../../../src/infra/vertical.ts'
+import { formatPrecise } from '../format.ts'
 
 const SILENT = { words: [], pauses: [], sentenceStarts: [] } as const
 
@@ -28,4 +29,10 @@ export function emphasisAt(project: ClipProject, at: number): ClipProject {
     const cut = error.message === EMPHASIS_CUT_MESSAGE
     throw new EdlError(cut ? 'Qui il montaggio ha tagliato: sposti il cursore su un momento della clip.' : `Al massimo ${MAX_EMPHASES} enfasi per clip.`)
   }
+}
+
+/** The emphases in output time, as the player reads them (after any cold open); the ones cut out are left out. */
+export function emphasisSummary(project: ClipProject): string {
+  const times = emphasisTimes(project)
+  return times.length === 0 ? 'Nessuna enfasi' : times.map(formatPrecise).join(' · ')
 }

@@ -3,10 +3,9 @@ import { emphasisNear, reactionFocusOf, withoutReactionFocus } from '../../../..
 import type { Layout } from '../../../../src/infra/vertical.ts'
 import type { ClipProject } from '../../lib/api.ts'
 import { tryEdit } from '../../lib/editor/inspector.ts'
-import { emphasisAt, focusOnPeak } from '../../lib/editor/rhythm.ts'
+import { emphasisAt, emphasisSummary, focusOnPeak } from '../../lib/editor/rhythm.ts'
 import type { Transport } from '../../lib/editor/transport.ts'
 import type { ProjectHistory } from '../../lib/editor/useProjectHistory.ts'
-import { formatPrecise } from '../../lib/format.ts'
 import { Button, ErrorNote } from '../ui.tsx'
 
 type Props = {
@@ -33,7 +32,6 @@ export function RhythmPanel({ peakAt, layout, project, transport, history, disab
     if (result.project !== project) history.apply(() => result.project)
   }
 
-  const emphases = project.emphases ?? []
   return (
     <div className="space-y-2">
       <label className="flex items-start gap-2 text-sm text-ink-2">
@@ -51,7 +49,7 @@ export function RhythmPanel({ peakAt, layout, project, transport, history, disab
           Enfasi qui
         </Button>
         <p className="font-mono text-xs text-ink-3 tabular-nums">
-          {emphases.length === 0 ? 'Nessuna enfasi' : emphases.map((at) => formatPrecise(at - project.source.start)).join(' · ')}
+          {emphasisSummary(project)}
         </p>
       </div>
       {message && <ErrorNote>{message}</ErrorNote>}

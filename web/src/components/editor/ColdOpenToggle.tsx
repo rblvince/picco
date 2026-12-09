@@ -65,11 +65,12 @@ export function ColdOpenToggle({ runId, rank, peakAt, project, history, disabled
       <label className="flex items-start gap-2 text-sm text-ink-2">
         <input
           type="checkbox"
-          checked={checked}
-          disabled={disabled}
+          // While the speech is fetched the box already shows the choice, and holds it.
+          checked={busy || checked}
+          disabled={disabled || busy}
           aria-busy={busy}
+          aria-describedby={`cold-open-status-${rank}`}
           onChange={(event) => {
-            if (busy) return
             if (event.target.checked) void open()
             else commit(withoutColdOpen)
           }}
@@ -77,7 +78,7 @@ export function ColdOpenToggle({ runId, rank, peakAt, project, history, disabled
         />
         <span>Apri sul picco</span>
       </label>
-      <p role="status" className="text-xs text-ink-3">
+      <p id={`cold-open-status-${rank}`} role="status" className="text-xs text-ink-3">
         {busy ? 'Cerco il picco: la prima volta la trascrizione richiede qualche minuto.' : ''}
       </p>
       {message && <ErrorNote>{message}</ErrorNote>}

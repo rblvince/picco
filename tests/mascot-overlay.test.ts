@@ -25,7 +25,7 @@ describe('mascotChain', () => {
     expect(chain).toContain(`crop=32:36:'32*mod(floor((t-9.8)*12),10)':72`)
     expect(chain).toContain('scale=iw*6:ih*6:flags=neighbor')
     expect(chain).toContain(`[base]`)
-    expect(chain).toContain(`overlay=756:1184:enable='between(t,9.8,11.4)'`)
+    expect(chain).toContain(`overlay=756:1184:enable='between(t,9.799,11.4)'`)
     expect(chain.endsWith('[v]')).toBe(true)
   })
 
@@ -38,6 +38,14 @@ describe('mascotChain', () => {
   it('counts the frames of a step of the hop from its clock, so the row plays on across the steps', () => {
     const step: Appearance = { ...bulboPeak, start: 10.1, end: 10.2, loop: false, clock: 9.8 }
     expect(mascotChain([step], 3, '[base]', '[v]')).toContain("'32*min(floor((t-9.8)*12),9)'")
+  })
+
+  it('opens each overlay a hair before its window, so a frame on a boundary is never left without its sprite', () => {
+    /** 1071/60 is 17.8499…: an overlay enabled from 17.85 would skip the frame its trimmed branch holds. */
+    const steps: Appearance[] = [{ ...bulboPeak, start: 17.75, end: 17.85 }, { ...bulboPeak, start: 17.85, end: 17.95 }]
+    const chain = mascotChain(steps, 3, '[base]', '[v]')
+    expect(chain).toContain("enable='between(t,17.849,17.95)'")
+    expect(chain).toContain('trim=start=17.85:end=17.95')
   })
 
   it('feeds several uses of one sheet from a single split input', () => {

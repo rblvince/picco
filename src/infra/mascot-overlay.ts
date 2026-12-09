@@ -22,6 +22,13 @@ export function mascotInputs(appearances: readonly Appearance[], fps: number): s
   return sheetsUsed(appearances).flatMap((sheet) => ['-loop', '1', '-framerate', String(fps), '-i', join(MASCOT_DIR, manifest[sheet].file)])
 }
 
+/**
+ * How early each overlay switches on. `t` is a float (frame 1071 at 60 fps is 17.8499…) while the trimmed branch
+ * holds that frame exactly: enabled from 17.85 it would show nothing for one frame. Earlier is harmless, since the
+ * branch has no frame before its window.
+ */
+const ENABLE_LEAD = 0.001
+
 /** The frame of an animated row at the overlay's clock: looping, or held on its last frame. */
 function cropOf(spec: SheetSpec, appearance: Appearance): string {
   const { w, h } = spec.cell
@@ -55,7 +62,7 @@ export function mascotChain(appearances: readonly Appearance[], firstInput: numb
   const overlays = ordered.map(({ a }, i) => {
     const under = i === 0 ? from : `[mzo${i - 1}]`
     const out = i === ordered.length - 1 ? to : `[mzo${i}]`
-    return `${under}[mzs${i}]overlay=${a.x}:${a.y}:enable='between(t,${num(a.start)},${num(a.end)})':eof_action=pass${out}`
+    return `${under}[mzs${i}]overlay=${a.x}:${a.y}:enable='between(t,${num(a.start - ENABLE_LEAD)},${num(a.end)})':eof_action=pass${out}`
   })
   return [...splits, ...sprites, ...overlays].join(';')
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CHAT_PANEL, lineText, nameColor, panelLines } from '../src/core/chat-panel.ts'
+import { CHAT_PANEL, lineText, MASCOT_BOX, nameColor, panelLines, PICTURE_H, rateAnchor } from '../src/core/chat-panel.ts'
+import { textWidth } from '../src/core/diretta.ts'
 import { SAFE_ZONES } from '../src/core/edl/safe-zones.ts'
 import { FRAME_H, FRAME_W } from '../src/core/ass.ts'
 
@@ -65,5 +66,30 @@ describe('chat panel', () => {
 
   it('draws nothing for an empty clip', () => {
     expect(panelLines({ ...input, duration: 0 })).toEqual([])
+  })
+
+  it('messages stop before the mascot column', () => {
+    const long = { ...input, lines: [{ at: 1, user: 'Qualcuno', text: 'parola '.repeat(9).slice(0, 60) }] }
+    const messages = panelLines(long).filter((line) => line.startsWith('Dialogue: 23,'))
+    expect(messages.length).toBeGreaterThan(0)
+    for (const line of messages) {
+      const x = Number(/\\(?:pos|move)\((\d+)/.exec(line)?.[1])
+      const visible = (line.split(',,0,0,0,,')[1] as string).replace(/\{[^}]*\}/g, '')
+      expect(x + textWidth(visible, 48)).toBeLessThanOrEqual(760)
+    }
+  })
+
+  it('MASCOT_BOX sits inside the panel and the safe zones', () => {
+    expect(MASCOT_BOX.x).toBeGreaterThanOrEqual(SAFE_ZONES.left)
+    expect(MASCOT_BOX.x + MASCOT_BOX.w).toBeLessThanOrEqual(FRAME_W - SAFE_ZONES.right)
+    expect(MASCOT_BOX.y).toBeGreaterThanOrEqual(PICTURE_H)
+    expect(MASCOT_BOX.y + MASCOT_BOX.h).toBeLessThanOrEqual(FRAME_H - SAFE_ZONES.bottom)
+  })
+
+  it('rateAnchor is on the header row, left of the mascot', () => {
+    const anchor = rateAnchor()
+    expect(Math.abs(anchor.y - (CHAT_PANEL.y + 22 + 28))).toBeLessThanOrEqual(56)
+    expect(anchor.x).toBeGreaterThan(48)
+    expect(anchor.x).toBeLessThan(MASCOT_BOX.x)
   })
 })

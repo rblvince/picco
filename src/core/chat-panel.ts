@@ -1,6 +1,6 @@
 import { dialogue, FRAME_H, FRAME_W, sanitizeAssText } from './ass.ts'
 import type { CountStep, FeedLine } from './chat-scene.ts'
-import { box, INK, YELLOW } from './diretta.ts'
+import { box, INK, textWidth, YELLOW, type Point } from './diretta.ts'
 import { SAFE_ZONES } from './edl/safe-zones.ts'
 
 /**
@@ -26,8 +26,10 @@ export interface PanelInput {
 }
 
 const INSET = 48
-/** Text stops before TikTok's like and share buttons on the right. */
-const TEXT_RIGHT = FRAME_W - SAFE_ZONES.right
+/** Where the Bulbo mascot rests (output px): a column at the panel's right, clear of TikTok's buttons and bar. */
+export const MASCOT_BOX = { x: 780, y: 1250, w: 144, h: 150 } as const
+/** Text stops before the mascot's column (which is itself clear of TikTok's like and share buttons). */
+const TEXT_RIGHT = MASCOT_BOX.x - 20
 /** Text stops above TikTok's caption and username, which cover the bottom of the panel. */
 const TEXT_BOTTOM = FRAME_H - SAFE_ZONES.bottom
 const RULE_H = 6
@@ -78,10 +80,19 @@ function disc(cx: number, cy: number, r: number): string {
   return `m ${cx} ${cy - r} b ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} b ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} b ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} b ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r}`
 }
 
+const headerMid = (panel: PanelBox): number => panel.y + HEADER.top + HEADER.h / 2
+const labelX = INSET + HEADER.dot + 16
+const rateX = labelX + Math.round(LIVE_LABEL.length * HEADER.size * CHAR_EM) + 24
+/** A typical count is two digits: the «+1» pops out of the header just past it. */
+const TYPICAL_RATE = '00 MSG/S'
+
+/** The right end of the "N MSG/S" header text, where the mascot's «+1» rises from. */
+export function rateAnchor(panel: PanelBox = CHAT_PANEL): Point {
+  return { x: rateX + textWidth(TYPICAL_RATE, HEADER.size), y: headerMid(panel) }
+}
+
 function headerLines(panel: PanelBox, rate: readonly CountStep[], duration: number): string[] {
-  const mid = panel.y + HEADER.top + HEADER.h / 2
-  const labelX = INSET + HEADER.dot + 16
-  const rateX = labelX + Math.round(LIVE_LABEL.length * HEADER.size * CHAR_EM) + 24
+  const mid = headerMid(panel)
   const counts = rate.flatMap((step, k) => {
     const until = Math.min(duration, rate[k + 1]?.at ?? duration)
     if (until <= step.at || step.count <= 0) return []

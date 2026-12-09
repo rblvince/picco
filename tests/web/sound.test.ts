@@ -24,7 +24,9 @@ describe('proposeSounds', () => {
 describe('soundSummary', () => {
   it('counts the cues by sound, in Italian', () => {
     expect(soundSummary(makeProject())).toBe('Nessun suono')
-    expect(soundSummary(proposeSounds(CUT))).toBe('1 whoosh · 2 impatti')
+    expect(soundSummary(proposeSounds(CUT))).toBe('1 stacco · 2 impatti')
     expect(soundSummary(withCues(CUT, [{ at: 112, sound: 'impact' }]))).toBe('1 impatto')
+    const mixed = withCues(CUT, [{ at: 110, sound: 'rise' }, { at: 120, sound: 'zip' }, { at: 121, sound: 'whoosh' }])
+    expect(soundSummary(mixed)).toBe('2 stacchi · 1 apertura')
   })
 })

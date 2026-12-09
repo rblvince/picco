@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto'
 import { access, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { shiftSpans, toOutputTime, type Span } from '../core/cuts.ts'
-import { chatCards, chatFeed, type ChatFeed } from '../core/chat-scene.ts'
+import { PICTURE_H } from '../core/chat-panel.ts'
+import { chatFeed, chatRate, type TimedMessage } from '../core/chat-scene.ts'
+import { shiftSpans, spanOffsets, type Span } from '../core/cuts.ts'
 import { gameBoxOf } from '../core/diretta.ts'
 import { bodyTimeline } from '../core/edl/cold-open.ts'
 import { bodyOutputTime, emphasisTimes } from '../core/edl/rhythm.ts'
@@ -16,13 +17,13 @@ import { layerLines } from '../core/edl/compileAss.ts'
 import { keptSpansOf, outputDuration } from '../core/edl/evaluate.ts'
 import { extentOf, gapsOf } from '../core/edl/segments.ts'
 import type { ClipProject } from '../core/edl/types.ts'
-import { heatInSpans, hookText, type Signature } from '../core/signature.ts'
+import { hookText, type Signature } from '../core/signature.ts'
 import { buildAss, groupCues, wordsInSpans, type Cue } from '../core/subtitles.ts'
 import { isPlainKind, projectArgs, projectPreviewArgs, type Layout } from '../infra/vertical.ts'
 import { transcribeClip } from '../infra/whisper.ts'
-import { chatBetween, timedChatBetween } from './caption-writer.ts'
 import { HttpError } from './errors.ts'
 import { validateProject } from './projects.ts'
+import { timedChatBetween } from './caption-writer.ts'
 import { ensureSource, subtitleScriptPath, type RenderDeps } from './render.ts'
 import { getRun, runDir, updateClipEdit, type RunClip, type RunDetail } from './runs.ts'
 
@@ -57,61 +58,82 @@ async function captionCues(source: string, kept: readonly Span[], clip: RunClip,
   return groupCues(wordsInSpans(words, shiftSpans(kept, -clip.sourceStart)))
 }
 
-/** Chat read after the peak for the cards: long enough for a burst, short enough to stay on the moment. */
-const CHAT_WINDOW_SECONDS = 10
+/** Layouts that leave the lower band to the chat panel (the picture stops at PICTURE_H). */
+const PANEL_PRESETS: ReadonlySet<ClipProject['preset']> = new Set(['cinema', 'split'])
+/** The panel takes a new line this often at most: fast enough to feel live, slow enough to read. */
+const PANEL_EVERY = 0.35
+/** The captions sit just above the bottom edge of the picture. */
+const CAPTION_LIFT = 40
+/** The stamp shows the reaction's count as it stands while the stamp is up. */
+const REACTION_SECONDS = 1.2
 
-/** The chat written over the kept spans, at its time on the edited clip (`open` seconds in); cut stretches drop out. */
-async function feedOf(dir: string, kept: readonly Span[], open: number): Promise<ChatFeed> {
-  const first = kept[0]
-  const last = kept.at(-1)
-  if (!first || !last) return chatFeed([])
-  const messages = await timedChatBetween(dir, first.start, last.end)
-  return chatFeed(
-    messages.flatMap((m) => {
-      const at = toOutputTime(m.offsetSeconds, kept)
-      return at === null ? [] : [{ at: at + open, text: m.text }]
-    }),
-  )
+const hasPanel = (project: ClipProject): boolean => PANEL_PRESETS.has(project.preset)
+
+/** The chat written over each kept span, timed on the edited clip; a cold open replays its own stretch of chat. */
+async function clipChat(dir: string, project: ClipProject): Promise<TimedMessage[]> {
+  const spans = keptSpansOf(project)
+  if (spans.length === 0) return []
+  const from = Math.min(...spans.map((span) => span.start))
+  const to = Math.max(...spans.map((span) => span.end))
+  const messages = await timedChatBetween(dir, from, to)
+  const offsets = spanOffsets(spans)
+  return spans
+    .flatMap((span, index) =>
+      messages
+        .filter((m) => m.offsetSeconds >= span.start && m.offsetSeconds < span.end)
+        .map((m) => ({ at: (offsets[index] as number) + m.offsetSeconds - span.start, text: m.text, ...(m.user && { user: m.user }) })),
+    )
+    .sort((a, b) => a.at - b.at)
 }
 
-async function signatureOf(project: ClipProject, run: RunDetail, clip: RunClip, kept: readonly Span[], dir: string): Promise<Signature> {
-  // Cinema draws its own chrome and chat strip: it keeps only the hook and the peak.
-  const minimal = project.preset === 'cinema'
-  const chat = minimal ? [] : chatCards(await chatBetween(dir, clip.peakAt, clip.peakAt + CHAT_WINDOW_SECONDS))
-  // A cold open repeats the moment first: the peak, the chat and the clock follow the clip proper.
-  const { open, body } = bodyTimeline(project)
-  const feed = minimal ? undefined : await feedOf(dir, body, open)
+/**
+ * The house signature (spec 2026-12-09): the hook, the peak stamp and, under a cinema or split picture, the
+ * chat panel. The clock, the meter and the cards over the picture crowded the frame and fought the captions.
+ */
+async function signatureOf(dir: string, project: ClipProject, clip: RunClip): Promise<Signature> {
+  // A cold open repeats the moment first: the peak follows the clip proper.
+  const { open } = bodyTimeline(project)
+  const peakSeconds = bodyOutputTime(project, clip.peakAt)
+  const messages = hasPanel(project) ? await clipChat(dir, project) : []
+  const feed = chatFeed(messages, PANEL_EVERY)
+  const until = (peakSeconds ?? 0) + REACTION_SECONDS
+  const count = feed.highlight?.steps.filter((step) => step.at <= until).at(-1)?.count ?? 0
   return {
     hook: hookText(clip.caption),
-    peakSeconds: bodyOutputTime(project, clip.peakAt),
-    heat: minimal ? [] : heatInSpans(run.buckets, run.bucketSeconds, kept),
+    peakSeconds,
+    heat: [],
     hookSlot: project.finish.hookSlot,
     game: gameBoxOf(project.layers),
-    chat,
-    feed,
-    clockStart: body[0] ? body[0].start - open : null,
     loop: project.finish.loop,
-    minimal,
+    minimal: true,
     seamSeconds: open > 0 ? open : null,
+    panel: hasPanel(project) ? { lines: feed.lines, rate: chatRate(messages, outputDuration(project)) } : null,
+    reaction: feed.highlight && peakSeconds !== null && count >= 2 ? { text: feed.highlight.text, count } : null,
   }
 }
 
 /** The ASS script for karaoke, signature and editor texts; null when the project burns in nothing. */
-async function assScript(project: ClipProject, run: RunDetail, clip: RunClip, source: string, deps: RenderDeps, dir: string): Promise<string | null> {
+async function assScript(dir: string, project: ClipProject, clip: RunClip, source: string, deps: RenderDeps): Promise<string | null> {
   const { finish } = project
   const layers = layerLines(project)
   if (!finish.subtitles && !finish.signature && layers.length === 0) return null
   const kept = keptSpansOf(project)
   const cues = finish.subtitles ? await captionCues(source, kept, clip, deps) : []
   const framed = finish.subtitles || finish.signature
-  const signature = finish.signature ? await signatureOf(project, run, clip, kept, dir) : undefined
-  return buildAss(cues, { durationSeconds: framed ? outputDuration(project) : undefined, signature, layers, emphasisSeconds: emphasisTimes(project) })
+  const signature = finish.signature ? await signatureOf(dir, project, clip) : undefined
+  return buildAss(cues, {
+    durationSeconds: framed ? outputDuration(project) : undefined,
+    signature,
+    layers,
+    emphasisSeconds: emphasisTimes(project),
+    captionBottom: hasPanel(project) ? PICTURE_H - CAPTION_LIFT : null,
+  })
 }
 
 /** Renders the project over the clip's final file, replacing it only on success. */
 export async function renderProject(root: string, id: string, rank: number, input: unknown, deps: RenderDeps): Promise<RunClip> {
   const dir = runDir(root, id)
-  const { run, clip } = await clipOf(root, id, rank)
+  const { clip } = await clipOf(root, id, rank)
   if (!clip.file) throw new HttpError(409, `Clip ${rank} was never cut, nothing to render`)
   const project = validateProject(input, clip)
   if (project.finish.subtitles && !deps.subtitles) {
@@ -122,7 +144,7 @@ export async function renderProject(root: string, id: string, rank: number, inpu
   const tmp = join(dir, `${clip.file.replace(/\.mp4$/, '')}.render-${randomUUID().slice(0, 8)}.mp4`)
   let assPath: string | undefined
   try {
-    const script = await assScript(project, run, clip, source, deps, dir)
+    const script = await assScript(dir, project, clip, source, deps)
     if (script !== null) {
       assPath = subtitleScriptPath()
       await writeFile(assPath, script)

@@ -27,8 +27,8 @@ describe('parseTwitchDownloaderChat', () => {
     expect(log.streamer).toBe('SomeStreamer')
     expect(log.durationSeconds).toBe(7200)
     expect(log.messages).toEqual([
-      { offsetSeconds: 3, userId: 'u2', text: 'hello' },
-      { offsetSeconds: 12.5, userId: 'u1', text: 'KEKW' },
+      { offsetSeconds: 3, userId: 'u2', user: 'Viewer2', text: 'hello' },
+      { offsetSeconds: 12.5, userId: 'u1', user: 'Viewer1', text: 'KEKW' },
     ])
   })
 
@@ -39,6 +39,13 @@ describe('parseTwitchDownloaderChat', () => {
 
     expect(log.durationSeconds).toBe(13)
     expect(log.streamer).toBe('SomeStreamer')
+  })
+
+  it('names the author by display name, then login, and leaves it out when the export has neither', () => {
+    const comment = (commenter: object) => ({ content_offset_seconds: 1, commenter, message: { body: 'hi' } })
+    const log = parseTwitchDownloaderChat({ comments: [comment({ _id: 'a', name: 'login_only' }), comment({ _id: 'b' })] })
+
+    expect(log.messages.map((m) => m.user)).toEqual(['login_only', undefined])
   })
 
   it('skips malformed comments instead of failing the whole log', () => {

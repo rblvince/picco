@@ -1,3 +1,4 @@
+import { withColdOpen } from '../src/core/edl/cold-open.ts'
 import { describe, expect, it } from 'vitest'
 import { parseLayout, parseRegion, projectArgs, projectPreviewArgs, sfxPath } from '../src/infra/vertical.ts'
 import { cutsOf, makeProject, rangeOf, videoLayer } from './edl/fixtures.ts'
@@ -60,16 +61,41 @@ const LOUDNORM = 'loudnorm=I=-14:TP=-1.5:LRA=11'
 describe('projectArgs: punch-in at the chat peak', () => {
   const punchOnly = makeProject(undefined, { finish: { ...makeProject().finish, loop: false } })
 
-  it('zooms in quickly at the peak second, before the burned script', () => {
+  it('eases in at the peak second with a sub-pixel zoom, before the burned script', () => {
     const filter = graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4', { subtitlesPath: '/tmp/c.ass', peakSeconds: 4.5 }))
 
-    expect(filter).toMatch(/fps=30,zoompan=z='1\+0\.1\*min\(1,max\(0,\(in\/30-4\.500\)/)
-    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('ass='))
+    expect(filter).toContain('fps=30,scale=w=')
+    expect(filter).toContain('eval=frame')
+    expect(filter).toContain('(n/30-4.500)')
+    expect(filter).toContain('crop=1080:1920:')
+    expect(filter).not.toContain('zoompan')
+    expect(filter.indexOf('eval=frame')).toBeLessThan(filter.indexOf('ass='))
     expect(filter.endsWith(',format=yuv420p[v]')).toBe(true)
   })
 
+  it('keeps a 60 fps source at 60 fps, so the motion stays fluid', () => {
+    const smooth = { ...punchOnly, source: { ...punchOnly.source, fps: 60 } }
+    const filter = graphOf(projectArgs('in.mp4', smooth, 'out.mp4', { peakSeconds: 4.5 }))
+    expect(filter).toContain('fps=60,scale=w=')
+    expect(filter).toContain('(n/60-4.500)')
+  })
+
+  it('shakes the picture for a few frames on the peak, inside the scaled picture', () => {
+    const filter = graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4', { peakSeconds: 4.5 }))
+    const crop = filter.slice(filter.indexOf('crop=1080:1920:'))
+    expect(crop).toContain('between(n/30,4.500,4.600)')
+    expect(crop).toMatch(/sin\(/)
+    expect(crop).toMatch(/^crop=1080:1920:'max\(0,min\(iw-1080,/)
+  })
+
+  it('does not shake on the emphases, only on the peak', () => {
+    const filter = graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4', { emphasisSeconds: [2] }))
+    expect(filter).toContain('eval=frame')
+    expect(filter).not.toContain('sin(')
+  })
+
   it('has no punch-in without a peak, and refuses a peak that is not a time', () => {
-    expect(graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4'))).not.toContain('zoompan')
+    expect(graphOf(projectArgs('in.mp4', punchOnly, 'out.mp4'))).not.toContain('eval=frame')
     expect(() => projectArgs('in.mp4', punchOnly, 'out.mp4', { peakSeconds: Number.NaN })).toThrow(/peak/i)
     expect(() => projectArgs('in.mp4', punchOnly, 'out.mp4', { peakSeconds: -1 })).toThrow(/peak/i)
   })
@@ -85,24 +111,30 @@ describe('projectArgs: visual rhythm (M5)', () => {
   })
 
   it('renders exactly as before when no rhythm is asked for', () => {
-    expect(graphOf(projectArgs('in.mp4', plain, 'out.mp4'))).not.toContain('zoompan')
+    expect(graphOf(projectArgs('in.mp4', plain, 'out.mp4'))).not.toContain('eval=frame')
   })
 
-  it('steps the frame to 112 % on the jump cut', () => {
+  it('pushes in slowly through each shot and starts the next one wide, instead of stepping the frame', () => {
     const filter = graphOf(projectArgs('in.mp4', { ...plain, finish: { ...plain.finish, zoomCuts: true } }, 'out.mp4'))
-    expect(filter).toContain("if(gte(in/30,5.000),1.12,1)")
+    expect(filter).toContain('if(gte(n/30,5.000),n/30-5.000,n/30)')
+    expect(filter).not.toContain('1.12')
+  })
+
+  it('starts a new shot where a cold open hands over to the clip proper', () => {
+    const opened = withColdOpen({ ...plain, finish: { ...plain.finish, zoomCuts: true } }, { start: 120, end: 121.5 })
+    expect(graphOf(projectArgs('in.mp4', opened, 'out.mp4'))).toContain('if(gte(n/30,1.500),n/30-1.500,')
   })
 
   it('punches in on each emphasis even without the chat peak switch', () => {
     const filter = graphOf(projectArgs('in.mp4', plain, 'out.mp4', { emphasisSeconds: [2, 9.5] }))
-    expect(filter).toContain('(in/30-2.000)')
-    expect(filter).toContain('(in/30-9.500)')
+    expect(filter).toContain('(n/30-2.000)')
+    expect(filter).toContain('(n/30-9.500)')
   })
 
   it('centres the zoom on the cam when the layout has one', () => {
     const split = { ...plain, layers: [videoLayer('game'), videoLayer('cam', { box: { width: 1080, height: 760 }, transform: { x: 540, y: 380, scale: 1, rotation: 0, opacity: 1 } })] }
     const filter = graphOf(projectArgs('in.mp4', split, 'out.mp4', { emphasisSeconds: [2] }))
-    expect(filter).toContain("y='max(0,min(ih-ih/zoom,380-ih/zoom/2))'")
+    expect(filter).toContain(":'max(0,min(ih-1920,380*ih/1920-960))'")
   })
 })
 
@@ -120,7 +152,7 @@ describe('projectArgs: loop ending', () => {
 
   it('loops after the punch-in, so the replay starts on the plain frame', () => {
     const filter = graphOf(projectArgs('in.mp4', makeProject(), 'out.mp4', { peakSeconds: 2 }))
-    expect(filter.indexOf('zoompan')).toBeLessThan(filter.indexOf('xfade'))
+    expect(filter.indexOf('eval=frame')).toBeLessThan(filter.indexOf('xfade'))
   })
 
   it('fades the audio out at the end and back in at the start, so the replay never clicks', () => {
@@ -221,10 +253,10 @@ describe('projectArgs', () => {
     const finished = makeProject()
     const graph = projectArgs('in.mp4', finished, 'out.mp4', { peakSeconds: 4, subtitlesPath: '/tmp/x.ass' })
     const filter = graph[graph.indexOf('-filter_complex') + 1] ?? ''
-    expect(filter).toContain('zoompan=')
+    expect(filter).toContain('eval=frame')
     expect(filter).toContain('xfade=transition=fade')
     expect(filter).toMatch(/ass=filename='\/tmp\/x\.ass':fontsdir='[^']+\/assets\/fonts',format=yuv420p\[v\]$/)
-    expect(projectArgs('in.mp4', project, 'out.mp4', { peakSeconds: 4 }).join(' ')).not.toContain('zoompan')
+    expect(projectArgs('in.mp4', project, 'out.mp4', { peakSeconds: 4 }).join(' ')).not.toContain('eval=frame')
   })
 
   it('sets the audio gain and silences a muted clip', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { animExpr, compileVideo } from '../../src/core/edl/compile.ts'
+import { animExpr, compileVideo, renderFps } from '../../src/core/edl/compile.ts'
 import { valueAt, vodTimeAt } from '../../src/core/edl/evaluate.ts'
 import type { BackdropLayer, Keyframe } from '../../src/core/edl/types.ts'
 import { cutsOf, makeProject, rectLayer, still, textLayer, videoLayer } from './fixtures.ts'
@@ -56,6 +56,21 @@ describe('animExpr', () => {
 
   it('collapses to a constant when the keyframes all lie outside the clip', () => {
     expect(animExpr(makeProject(), [kf(145, 2), kf(150, 3)])).toBe('2.0000')
+  })
+})
+
+describe('renderFps', () => {
+  it('keeps 60 fps for a source shot at 50 fps or more, and renders anything slower at 30', () => {
+    expect(renderFps(60)).toBe(60)
+    expect(renderFps(50)).toBe(60)
+    expect(renderFps(30)).toBe(30)
+    expect(renderFps(29.97)).toBe(30)
+  })
+
+  it('composes a 60 fps source on a 60 fps base, so no frame is thrown away', () => {
+    const project = makeProject([videoLayer('game')])
+    expect(compileVideo({ ...project, source: { ...project.source, fps: 60 } })).toContain(':r=60[base]')
+    expect(compileVideo(project)).toContain(':r=30[base]')
   })
 })
 

@@ -1,3 +1,4 @@
+import { SAFE_ZONES } from '../src/core/edl/safe-zones.ts'
 import { describe, expect, it } from 'vitest'
 import { formatAssTime } from '../src/core/ass.ts'
 import {
@@ -7,7 +8,6 @@ import {
   gameFrameLines,
   meterLines,
   peakLines,
-  seamLines,
   titleLines,
 } from '../src/core/diretta.ts'
 
@@ -91,16 +91,43 @@ describe('titleLines', () => {
 })
 
 describe('peakLines', () => {
-  const game = { x: 0, y: 653, width: 1080, height: 607 }
+  const stage = { x: 540, y: 520 }
+  const reaction = { text: 'clamoroso', count: 34 }
+  const textOf = (line: string): string => line.split(',,0,0,0,,')[1]?.replace(/\{[^}]*\}/g, '') ?? ''
 
-  it('fires the MOMENTO PICCO stinger 0.55 s before the peak, then the flash and the corner tag', () => {
-    const lines = peakLines(5, game)
-    expect(startsAt(lines, 4.45).some((line) => line.includes('MOMENTO'))).toBe(true)
-    expect(startsAt(lines, 5).some((line) => line.endsWith('IL PICCO'))).toBe(true)
+  it('slams IL PICCO in at the centre of the picture on the peak, tilted, from big to its size', () => {
+    const stamp = peakLines(5, 12, stage, reaction).find((line) => textOf(line) === 'IL PICCO' && line.split(',')[1] === at(5))
+    expect(stamp).toBeDefined()
+    expect(stamp).toContain('\\move(540,520,')
+    expect(stamp).toMatch(/\\frz-?\d/)
+    expect(stamp).toMatch(/\\fscx1[4-9]\d.*\\t\(0,\d+,\\fscx100/)
   })
 
-  it('skips the stinger when the peak comes too early for it', () => {
-    expect(peakLines(0.3, game).some((line) => line.includes('MOMENTO'))).toBe(false)
+  it('pins the reaction the chat repeated most under the stamp, with its count', () => {
+    const word = peakLines(5, 12, stage, reaction).find((line) => textOf(line).includes('CLAMOROSO'))
+    expect(textOf(word as string)).toBe('«CLAMOROSO» ×34')
+    expect(peakLines(5, 12, stage, null).some((line) => line.includes('×'))).toBe(false)
+  })
+
+  it('then shrinks into a badge that stays, with a pulsing dot, clear of the TikTok bar', () => {
+    const lines = peakLines(5, 12, stage, null)
+    const badge = lines.filter((line) => line.split(',')[2] === at(12))
+    expect(badge.some((line) => textOf(line) === 'IL PICCO')).toBe(true)
+    const [, x, y] = /\\pos\((\d+),(\d+)\)/.exec(badge.find((line) => textOf(line) === 'IL PICCO') as string) ?? []
+    expect(Number(x)).toBeLessThanOrEqual(1080 - SAFE_ZONES.right)
+    expect(Number(y)).toBeGreaterThanOrEqual(SAFE_ZONES.top)
+    expect(badge.some((line) => (line.match(/\\t\(/g) ?? []).length > 2)).toBe(true)
+  })
+
+  it('never flashes the frame white or names a «momento»', () => {
+    const lines = peakLines(5, 12, stage, reaction)
+    expect(lines.some((line) => line.includes('MOMENTO'))).toBe(false)
+    expect(lines.every((line) => !/\\p1}m 0 0 l 1080 0 l 1080 1920/.test(line))).toBe(true)
+  })
+
+  it('ends with the clip when the peak comes late', () => {
+    const lines = peakLines(11.5, 12, stage, reaction)
+    expect(lines.every((line) => (line.split(',')[2] ?? '') <= at(12))).toBe(true)
   })
 })
 
@@ -129,13 +156,5 @@ describe('cardLines', () => {
 
   it('shows nothing past the end of the clip', () => {
     expect(cardLines([{ text: 'A', count: 1 }], 9.8, 10)).toEqual([])
-  })
-})
-
-describe('seamLines', () => {
-  it('flashes white where the cold open hands over to the top of the clip', () => {
-    const lines = seamLines(2.1)
-    expect(lines).toHaveLength(1)
-    expect(startsAt(lines, 2.1)[0]).toMatch(/\\c&HFFFFFF&/)
   })
 })

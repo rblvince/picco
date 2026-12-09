@@ -106,6 +106,14 @@ describe('caption readability (house style S4)', () => {
 describe('buildAss', () => {
   const ass = buildAss(groupCues([w('ciao', 0, 0.5), w('chat', 0.5, 1.2)], opts))
 
+  it('seats the captions on a given baseline, such as the bottom edge of the picture over the chat panel', () => {
+    const cues = groupCues([w('ciao', 0, 0.5)], opts)
+    const seated = buildAss(cues, { captionBottom: 1120 }).split('\n').filter((line) => line.includes(',Caption,'))
+    expect(seated.length).toBeGreaterThan(0)
+    expect(seated.every((line) => line.includes(',Caption,,0,0,800,,'))).toBe(true)
+    expect(buildAss(cues).split('\n').filter((line) => line.includes(',Caption,')).every((line) => line.includes(',Caption,,0,0,0,,'))).toBe(true)
+  })
+
   it('declares a 1080x1920 script with a caption style', () => {
     expect(ass).toContain('PlayResX: 1080')
     expect(ass).toContain('PlayResY: 1920')

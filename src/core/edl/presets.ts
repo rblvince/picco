@@ -4,11 +4,11 @@
  */
 import type { Layout } from '../../infra/vertical.ts'
 import type { HeatLevel } from '../signature.ts'
-import { outputDuration } from './evaluate.ts'
 import { migrateLegacy } from './migrate.ts'
 import { extentOf, gapsOf } from './segments.ts'
 import { SAFE_ZONES } from './safe-zones.ts'
-import type { BackdropLayer, ClipProject, HookSlot, Layer, Region, ShapeLayer, Span, TextLayer, Transform, VideoLayer } from './types.ts'
+import { PICTURE_H } from '../chat-panel.ts'
+import type { BackdropLayer, ClipProject, HookSlot, Layer, Region, ShapeLayer, Span, Transform, VideoLayer } from './types.ts'
 
 export type EditorPreset = 'split' | 'cinema' | 'focus'
 export const EDITOR_PRESETS: readonly EditorPreset[] = ['split', 'cinema', 'focus']
@@ -45,6 +45,10 @@ const video = (id: string, name: string, crop: Region, box: VideoLayer['box'], t
   ...extra,
 })
 
+/** Under the chat panel and TikTok's bar the frame shows a blurred copy of the clip, never black. */
+const BACKDROP_BLUR = 24
+const backdrop: BackdropLayer = { id: 'backdrop', name: 'Sfondo', visible: null, locked: false, kind: 'backdrop', crop: FULL, blur: BACKDROP_BLUR }
+
 const rect = (id: string, name: string, box: ShapeLayer['box']): ShapeLayer => ({ id, name, visible: null, locked: false, kind: 'rect', box, color: 'yellow' })
 
 function withLayout(project: ClipProject, layers: readonly Layer[], hookSlot: HookSlot, preset: ClipProject['preset']): ClipProject {
@@ -56,15 +60,16 @@ function needCam(ctx: PresetContext): Region {
   return ctx.cam
 }
 
-/* Split: cam on top, a yellow divider, the game below; the hook rides the divider as a label. */
-const SPLIT_CAM_H = 760
+/* Split: cam on top, a yellow divider, the game below it down to the chat panel; the hook rides the divider. */
+const SPLIT_CAM_H = 520
 const SPLIT_DIVIDER_H = 14
 
 function split(project: ClipProject, ctx: PresetContext): ClipProject {
   const cam = needCam(ctx)
   const gameTop = SPLIT_CAM_H + SPLIT_DIVIDER_H
-  const gameH = OUT_H - gameTop
+  const gameH = PICTURE_H - gameTop
   const layers = [
+    backdrop,
     video('game', 'Gioco', FULL, { width: OUT_W, height: gameH }, place(OUT_W / 2, gameTop + gameH / 2)),
     video('cam', 'Cam', cam, { width: OUT_W, height: SPLIT_CAM_H }, place(OUT_W / 2, SPLIT_CAM_H / 2), { track: 'V2' }),
     rect('divider', 'Divisore', { x: 0, y: SPLIT_CAM_H, width: OUT_W, height: SPLIT_DIVIDER_H }),
@@ -72,56 +77,15 @@ function split(project: ClipProject, ctx: PresetContext): ClipProject {
   return withLayout(project, layers, { x: OUT_W / 2, y: SPLIT_CAM_H + SPLIT_DIVIDER_H / 2, style: 'label' }, 'split')
 }
 
-/* Cinema: the 16:9 game between two yellow rules on a plain ground, the chat heat drawn underneath. */
-const CINEMA_GAME_H = 608
-const CINEMA_GAME_Y = 860
-const RULE_H = 6
+/*
+ * Cinema: a wide picture on top (about half the stream's width shows, so alerts and the scene stay in), the
+ * chat panel under it, and a blurred copy of the clip behind both. Nothing is drawn over the picture but the
+ * hook and the captions.
+ */
 const CINEMA_HOOK: HookSlot = { x: OUT_W / 2, y: SAFE_ZONES.top + 190, style: 'hook' }
-const HEAT_BARS = 12
-const HEAT_LEFT = SAFE_ZONES.left
-const HEAT_RIGHT = OUT_W - SAFE_ZONES.right
-const HEAT_GAP = 8
-const HEAT_BASE = 1330
-const HEAT_MAX_H = 90
-const HEAT_MIN_H = 4
-const CHAT_LABEL_Y = 1390
 
-/** The heat level at an output time: the last step at or before it. */
-const levelAt = (heat: readonly HeatLevel[], t: number): number => heat.filter((step) => step.at <= t).at(-1)?.level ?? 0
-
-function heatBars(heat: readonly HeatLevel[], duration: number): ShapeLayer[] {
-  if (heat.length === 0 || duration <= 0) return []
-  const pitch = (HEAT_RIGHT - HEAT_LEFT + HEAT_GAP) / HEAT_BARS
-  return Array.from({ length: HEAT_BARS }, (_, i) => {
-    const level = Math.min(1, Math.max(0, levelAt(heat, ((i + 0.5) * duration) / HEAT_BARS)))
-    const height = Math.round(HEAT_MIN_H + level * (HEAT_MAX_H - HEAT_MIN_H))
-    return rect(`heat-${i + 1}`, `Calore ${i + 1}`, { x: Math.round(HEAT_LEFT + i * pitch), y: HEAT_BASE - height, width: Math.round(pitch - HEAT_GAP), height })
-  })
-}
-
-const chatLabel = (ratio: number): TextLayer => ({
-  id: 'chat-label',
-  name: 'Chat',
-  visible: null,
-  locked: false,
-  kind: 'text',
-  text: `CHAT ×${ratio}`,
-  style: 'label',
-  upper: true,
-  transform: place(OUT_W / 2, CHAT_LABEL_Y),
-})
-
-function cinema(project: ClipProject, ctx: PresetContext): ClipProject {
-  const top = CINEMA_GAME_Y - CINEMA_GAME_H / 2
-  const backdrop: BackdropLayer = { id: 'bg', name: 'Fondo', visible: null, locked: false, kind: 'backdrop', crop: FULL, blur: 0 }
-  const layers: Layer[] = [
-    backdrop,
-    video('game', 'Gioco', FULL, { width: OUT_W, height: CINEMA_GAME_H }, place(OUT_W / 2, CINEMA_GAME_Y)),
-    rect('rule-top', 'Filo sopra', { x: 0, y: top - RULE_H, width: OUT_W, height: RULE_H }),
-    rect('rule-bottom', 'Filo sotto', { x: 0, y: top + CINEMA_GAME_H, width: OUT_W, height: RULE_H }),
-    ...heatBars(ctx.heat, outputDuration(project)),
-    ...(ctx.chatRatio !== null ? [chatLabel(ctx.chatRatio)] : []),
-  ]
+function cinema(project: ClipProject): ClipProject {
+  const layers: Layer[] = [backdrop, video('game', 'Gioco', FULL, { width: OUT_W, height: PICTURE_H }, place(OUT_W / 2, PICTURE_H / 2))]
   return withLayout(project, layers, CINEMA_HOOK, 'cinema')
 }
 

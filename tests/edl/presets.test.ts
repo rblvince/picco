@@ -30,14 +30,14 @@ const valid = (project: unknown): void => {
 }
 
 describe('applyPreset: split', () => {
-  it('stacks the cam over the game with a yellow divider, and pins the hook label on it', () => {
+  it('stacks the cam over the game with a yellow divider above the chat panel, and pins the hook label on it', () => {
     const project = deepFreeze(makeProject([videoLayer('game'), textLayer('t')]))
     const next = applyPreset(project, 'split', ctx())
-    expect(next.layers.map((layer) => layer.id)).toEqual(['game', 'cam', 'divider'])
-    expect(video(next.layers, 'cam')).toMatchObject({ crop: CAM, fit: 'cover', box: { width: 1080, height: 760 }, transform: { x: 540, y: 380 } })
-    expect(video(next.layers, 'game')).toMatchObject({ fit: 'cover', box: { width: 1080, height: 1146 }, transform: { y: 1347 } })
-    expect(next.layers[2]).toMatchObject({ kind: 'rect', color: 'yellow', box: { x: 0, y: 760, width: 1080, height: 14 } })
-    expect(next.finish.hookSlot).toEqual({ x: 540, y: 767, style: 'label' })
+    expect(next.layers.map((layer) => layer.id)).toEqual(['backdrop', 'game', 'cam', 'divider'])
+    expect(video(next.layers, 'cam')).toMatchObject({ crop: CAM, fit: 'cover', box: { width: 1080, height: 520 }, transform: { x: 540, y: 260 } })
+    expect(video(next.layers, 'game')).toMatchObject({ fit: 'cover', box: { width: 1080, height: 626 }, transform: { y: 847 } })
+    expect(next.layers[3]).toMatchObject({ kind: 'rect', color: 'yellow', box: { x: 0, y: 520, width: 1080, height: 14 } })
+    expect(next.finish.hookSlot).toEqual({ x: 540, y: 527, style: 'label' })
     expect(next.preset).toBe('split')
     expect({ segments: next.segments, audio: next.audio, revision: next.revision }).toEqual({
       segments: project.segments,
@@ -53,34 +53,18 @@ describe('applyPreset: split', () => {
 })
 
 describe('applyPreset: cinema', () => {
-  it('frames the 16:9 game between two yellow rules over a plain ground', () => {
+  it('puts a wide picture on top, over a blurred copy of itself, leaving the lower band to the chat panel', () => {
     const next = applyPreset(makeProject(), 'cinema', ctx({ cam: null }))
-    expect(next.layers[0]).toMatchObject({ kind: 'backdrop', blur: 0 })
-    expect(video(next.layers, 'game')).toMatchObject({ fit: 'cover', box: { width: 1080, height: 608 }, transform: { x: 540, y: 860 } })
-    const rules = next.layers.filter((layer) => layer.kind === 'rect' && layer.id.startsWith('rule'))
-    expect(rules.map((rule) => rule.kind === 'rect' && rule.box)).toEqual([
-      { x: 0, y: 550, width: 1080, height: 6 },
-      { x: 0, y: 1164, width: 1080, height: 6 },
-    ])
-    expect(next.finish.hookSlot.style).toBe('hook')
+    expect(next.layers.map((layer) => layer.id)).toEqual(['backdrop', 'game'])
+    expect(next.layers[0]).toMatchObject({ kind: 'backdrop', crop: { x: 0, y: 0, width: 1, height: 1 } })
+    expect(video(next.layers, 'game')).toMatchObject({ fit: 'cover', box: { width: 1080, height: 1160 }, transform: { x: 540, y: 580 } })
+    expect(next.finish.hookSlot).toMatchObject({ x: 540, style: 'hook' })
     valid(next)
   })
 
-  it('draws the chat heat as a strip of bars, tallest where the chat peaked, and labels the ratio', () => {
-    const next = applyPreset(makeProject(), 'cinema', ctx({ cam: null }))
-    const bars = next.layers.flatMap((layer) => (layer.kind === 'rect' && layer.id.startsWith('heat') ? [layer.box] : []))
-    expect(bars.length).toBe(12)
-    const heights = bars.map((box) => box.height)
-    expect(heights[9]).toBe(Math.max(...heights))
-    expect(heights[0]).toBeLessThan(heights[9] as number)
-    expect(new Set(bars.map((box) => box.y + box.height)).size).toBe(1)
-    expect(next.layers.find((layer) => layer.kind === 'text')).toMatchObject({ text: 'CHAT ×7', style: 'label' })
-  })
-
-  it('leaves out the label when the run has no ratio, and the strip when it has no heat', () => {
-    const next = applyPreset(makeProject(), 'cinema', ctx({ cam: null, chatRatio: null, heat: [] }))
-    expect(next.layers.some((layer) => layer.kind === 'text' || layer.id.startsWith('heat'))).toBe(false)
-    valid(next)
+  it('draws no text or rules over the picture, whatever the run knows', () => {
+    const next = applyPreset(makeProject(), 'cinema', ctx({ cam: null, chatRatio: 34 }))
+    expect(next.layers.some((layer) => layer.kind === 'text' || layer.kind === 'rect')).toBe(false)
   })
 })
 

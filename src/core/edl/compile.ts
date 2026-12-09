@@ -9,7 +9,13 @@ import type { Animatable, BackdropLayer, ClipProject, Ease, Keyframe, Layer, Reg
 
 const OUT_W = 1080
 const OUT_H = 1920
-const OUTPUT_FPS = 30
+/** A source shot at 50 fps or more keeps 60 fps; anything slower is rendered at 30. */
+const FLUID_FPS = 60
+const PLAIN_FPS = 30
+const FLUID_MIN_SOURCE_FPS = 50
+
+/** The frame rate a clip is composed and rendered at. */
+export const renderFps = (sourceFps: number): number => (sourceFps >= FLUID_MIN_SOURCE_FPS ? FLUID_FPS : PLAIN_FPS)
 const BASE_COLOR = '0x121318'
 const BORDER_COLORS = { white: 'white', yellow: '0xFFE01A' } as const
 /** The blurred backdrop is rendered small and scaled up: same look, far cheaper. */
@@ -173,7 +179,7 @@ export function compileVideo(project: ClipProject, input = '[0:v]'): string {
     (layer, i) => `[s${i}]${layer.kind === 'video' ? videoChain(project, spans, layer) : backdropChain(layer)}[l${i}]`,
   )
   // Endless, and cut to length at the top: a base with d= stalls the loop's tpad once cuts are joined.
-  const base = `color=c=${BASE_COLOR}:s=${OUT_W}x${OUT_H}:r=${OUTPUT_FPS}[base]`
+  const base = `color=c=${BASE_COLOR}:s=${OUT_W}x${OUT_H}:r=${renderFps(project.source.fps)}[base]`
   const overlays = drawn.map(
     (layer, i) => `[${i === 0 ? 'base' : `o${i - 1}`}][l${i}]overlay=${overlayArgs(project, spans, layer)}:format=yuv444[o${i}]`,
   )

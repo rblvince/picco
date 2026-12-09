@@ -1,8 +1,9 @@
 import { fileURLToPath } from 'node:url'
 import { FRAME_H, FRAME_W } from '../core/ass.ts'
 import type { Span } from '../core/cuts.ts'
-import { compileVideo } from '../core/edl/compile.ts'
+import { compileVideo, renderFps } from '../core/edl/compile.ts'
 import { keptSpansOf, OUTPUT_FRAME, outputDuration, stillAt } from '../core/edl/evaluate.ts'
+import { bodyTimeline } from '../core/edl/cold-open.ts'
 import { focusPoint, zoomSteps, type ZoomStep } from '../core/edl/rhythm.ts'
 import { extentOf, isChronological } from '../core/edl/segments.ts'
 import type { PlacedSound } from '../core/edl/sound.ts'
@@ -82,55 +83,88 @@ function subtitleFilter(path: string): string {
   return `ass=filename='${path}'${fonts}`
 }
 
-/** Punch-in at the chat peak: +10% in 0.12 s, held for half a second, eased back out over 0.5 s. */
+/** Punch-in at the chat peak: +10 %, eased in over 0.25 s, held for half a second, eased back out over 0.6 s. */
 const PUNCH_ZOOM = 0.1
-const PUNCH_IN_SECONDS = 0.12
+const PUNCH_IN_SECONDS = 0.25
 const PUNCH_HOLD_SECONDS = 0.5
-const PUNCH_OUT_SECONDS = 0.5
-/** The punch-in and the loop both work frame by frame at a steady rate. */
-const EFFECT_FPS = 30
-
+const PUNCH_OUT_SECONDS = 0.6
+/** Slow push through each shot: +1.2 % a second, at most +8 %; the next shot starts wide again. */
+const PUSH_PER_SECOND = 0.012
+const PUSH_MAX = 0.08
 const assertTime = (seconds: number, what: string): void => {
   if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`Invalid ${what} time "${seconds}"`)
 }
 
-/** Clip time inside zoompan: fps comes first, so the input frame number over the rate is the clip time. */
-const EFFECT_TIME = `in/${EFFECT_FPS}`
+/** Clip time inside the scale filter: fps comes first, so the frame number over the rate is the clip time. */
+const clipTime = (fps: number): string => `n/${fps}`
 
-/** 0 → 1 → 0 around a punch at `at`: in over 0.12 s, held, eased out over 0.5 s. */
-function punchBump(at: number): string {
+/** Smoothstep of a 0–1 ramp: no jolt where a move starts or stops. */
+const ease = (ramp: string): string => `(${ramp})*(${ramp})*(3-2*(${ramp}))`
+
+/** 0 → 1 → 0 around a punch at `at`: eased in, held, eased out. */
+function punchBump(at: number, t: string): string {
   const p = at.toFixed(3)
-  const rise = `min(1,max(0,(${EFFECT_TIME}-${p})/${PUNCH_IN_SECONDS}))`
-  const fall = `min(1,max(0,1-(${EFFECT_TIME}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`
+  const rise = ease(`min(1,max(0,(${t}-${p})/${PUNCH_IN_SECONDS}))`)
+  const fall = ease(`min(1,max(0,1-(${t}-${p}-${PUNCH_IN_SECONDS + PUNCH_HOLD_SECONDS})/${PUNCH_OUT_SECONDS}))`)
   return `${rise}*${fall}`
 }
 
-/** The zoom cut framing: the latest step reached, 1 before the first. */
-const stepZoom = (steps: readonly ZoomStep[]): string =>
-  steps.reduce((held, step) => `if(gte(${EFFECT_TIME},${step.at.toFixed(3)}),${step.zoom},${held})`, '1')
+/** Seconds since the current shot began: the latest jump reached, the clip start before the first. */
+const shotTime = (steps: readonly ZoomStep[], t: string): string =>
+  steps.reduce((held, step) => `if(gte(${t},${step.at.toFixed(3)}),${t}-${step.at.toFixed(3)},${held})`, t)
 
-/** Pan that keeps `focus` (output px) in frame, clamped to the picture; the plain centre keeps the old form. */
-function panAxis(axis: 'x' | 'y', focus: number, size: 'iw' | 'ih'): string {
-  const centre = axis === 'x' ? FRAME_W / 2 : FRAME_H / 2
-  if (Math.abs(focus - centre) < 0.5) return `${axis}='${size}/2-${size}/zoom/2'`
-  return `${axis}='max(0,min(${size}-${size}/zoom,${Math.round(focus)}-${size}/zoom/2))'`
+const pushZoom = (steps: readonly ZoomStep[], t: string): string => `1+min(${PUSH_MAX},${PUSH_PER_SECOND}*(${shotTime(steps, t)}))`
+
+/** Crop offset that keeps `focus` (output px) in frame, clamped to the scaled picture; the plain centre stays centred. */
+function cropAxis(focus: number, frame: number, size: 'iw' | 'ih', shake: string | null): string {
+  const centred = Math.abs(focus - frame / 2) < 0.5
+  const offset = centred ? `(${size}-${frame})/2` : `${Math.round(focus)}*${size}/${frame}-${frame / 2}`
+  if (!shake) return centred ? `'${offset}'` : `'max(0,min(${size}-${frame},${offset}))'`
+  return `'max(0,min(${size}-${frame},${offset}+${shake}))'`
+}
+
+/**
+ * The hit on the peak: a few frames of decaying shake. The picture zooms in a little meanwhile, so the shake
+ * has room to move inside it; each axis swings at its own rate.
+ */
+const SHAKE = { seconds: 0.1, px: 14, zoom: 0.035, hzX: 27, hzY: 21 }
+
+function shakeWindow(at: number, t: string): string {
+  return `between(${t},${at.toFixed(3)},${(at + SHAKE.seconds).toFixed(3)})`
+}
+
+function shakeOffset(at: number, t: string, hz: number): string {
+  const decay = `(1-(${t}-${at.toFixed(3)})/${SHAKE.seconds})`
+  return `${shakeWindow(at, t)}*${SHAKE.px}*${decay}*sin(2*PI*${hz}*(${t}-${at.toFixed(3)})+1)`
 }
 
 interface Motion {
   /** Output seconds of each punch-in (the chat peak, the emphases). */
   readonly punches: readonly number[]
   readonly steps: readonly ZoomStep[]
+  /** The slow push through each shot (the zoom cuts switch). */
+  readonly push: boolean
   readonly focus: { readonly x: number; readonly y: number }
+  /** Output seconds of the hit on the peak; null keeps the picture still. */
+  readonly shake: number | null
 }
 
-/** Punch-ins and zoom cuts in one zoompan, which keeps the 1080x1920 size while zooming. */
-function motionFilter({ punches, steps, focus }: Motion): string {
-  const bumps = punches.map(punchBump)
+/**
+ * Punch-ins and the slow push as a per-frame scale, then a crop back to 1080x1920. The scaler resamples the
+ * whole picture each frame, so the zoom glides instead of stepping a pixel at a time as zoompan does.
+ */
+function motionFilter({ punches, steps, push, focus, shake }: Motion, fps: number): string {
+  const t = clipTime(fps)
+  const bumps = punches.map((at) => punchBump(at, t))
   const punch = bumps.length === 0 ? null : `1+${PUNCH_ZOOM}*${bumps.reduce((a, b) => `max(${a},${b})`)}`
-  const base = steps.length === 0 ? null : stepZoom(steps)
-  const zoom = base && punch ? `${base}*(${punch})` : (base ?? punch ?? '1')
-  const pan = `${panAxis('x', focus.x, 'iw')}:${panAxis('y', focus.y, 'ih')}`
-  return `fps=${EFFECT_FPS},zoompan=z='${zoom}':${pan}:d=1:s=${FRAME_W}x${FRAME_H}:fps=${EFFECT_FPS}`
+  const base = push ? pushZoom(steps, t) : null
+  const hit = shake === null ? null : `1+${SHAKE.zoom}*${shakeWindow(shake, t)}`
+  const zoom = [base, punch, hit].filter((part): part is string => part !== null).map((part) => `(${part})`).join('*') || '1'
+  const size = (frame: number): string => `'2*trunc(${frame}*(${zoom})/2)'`
+  const shakeX = shake === null ? null : shakeOffset(shake, t, SHAKE.hzX)
+  const shakeY = shake === null ? null : shakeOffset(shake, t, SHAKE.hzY)
+  const crop = `${cropAxis(focus.x, FRAME_W, 'iw', shakeX)}:${cropAxis(focus.y, FRAME_H, 'ih', shakeY)}`
+  return `fps=${fps},scale=w=${size(FRAME_W)}:h=${size(FRAME_H)}:eval=frame:flags=bicubic,crop=${FRAME_W}:${FRAME_H}:${crop}:exact=1`
 }
 
 /**
@@ -150,12 +184,12 @@ function assertLoopDuration(duration: number): void {
  * Ends the current chain: the head is split, its first frame held as a still and cross-faded in at the end.
  * The main branch is padded with its last frame, so a source a few frames short still gets the whole dissolve.
  */
-function loopTail(duration: number): string {
+function loopTail(duration: number, fps: number): string {
   assertLoopDuration(duration)
   const fade = LOOP_FADE_SECONDS.toFixed(3)
   const offset = (duration - LOOP_FADE_SECONDS).toFixed(3)
   return [
-    `fps=${EFFECT_FPS},settb=AVTB,split=2[loopmain][loopfirst]`,
+    `fps=${fps},settb=AVTB,split=2[loopmain][loopfirst]`,
     `[loopfirst]trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${fade}[loopstill]`,
     `[loopmain]tpad=stop_mode=clone:stop_duration=${fade}[loopbody]`,
     `[loopbody][loopstill]xfade=transition=fade:duration=${fade}:offset=${offset}`,
@@ -285,8 +319,16 @@ function motionOf(project: ClipProject, extras: ProjectExtras): Motion | null {
   emphases.forEach((t) => assertTime(t, 'emphasis'))
   const peak = project.finish.punchIn && extras.peakSeconds !== undefined ? [extras.peakSeconds] : []
   const punches = [...peak, ...emphases]
+  const push = project.finish.zoomCuts ?? false
+  const shake = peak[0] ?? null
+  return punches.length === 0 && !push ? null : { punches, steps: shotStarts(project), push, focus: focusPoint(project), shake }
+}
+
+/** Where each shot begins: the jump cuts, plus the hand-over from a cold open to the clip proper. */
+function shotStarts(project: ClipProject): ZoomStep[] {
+  const { open } = bodyTimeline(project)
   const steps = zoomSteps(project)
-  return punches.length === 0 && steps.length === 0 ? null : { punches, steps, focus: focusPoint(project) }
+  return open > 0 ? [{ at: open, zoom: 1 }, ...steps].sort((a, b) => a.at - b.at) : steps
 }
 
 const GRAPH_TAIL = 'format=yuv420p[v]'
@@ -296,9 +338,10 @@ function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras):
   const picture = head.kind === 'single' ? compileVideo(project) : `${concatHead(head)};${compileVideo(project, '[cutv]')}`
   const { finish } = project
   const motion = motionOf(project, extras)
+  const fps = renderFps(project.source.fps)
   const steps = [
-    ...(motion ? [motionFilter(motion)] : []),
-    ...(finish.loop ? [loopTail(outputDuration(project))] : []),
+    ...(motion ? [motionFilter(motion, fps)] : []),
+    ...(finish.loop ? [loopTail(outputDuration(project), fps)] : []),
     ...(extras.subtitlesPath === undefined ? [] : [subtitleFilter(extras.subtitlesPath)]),
   ]
   if (steps.length === 0) return picture

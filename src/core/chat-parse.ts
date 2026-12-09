@@ -13,7 +13,7 @@ const exportSchema = z.object({
 
 const commentSchema = z.object({
   content_offset_seconds: z.number().nonnegative(),
-  commenter: z.object({ _id: z.union([z.string(), z.number()]) }),
+  commenter: z.object({ _id: z.union([z.string(), z.number()]), display_name: z.string().optional(), name: z.string().optional() }),
   message: z.object({ body: z.string() }),
 })
 
@@ -22,10 +22,13 @@ type VideoInfo = z.infer<typeof exportSchema>['video']
 function toMessage(raw: unknown): ChatMessage[] {
   const parsed = commentSchema.safeParse(raw)
   if (!parsed.success) return []
+  const { commenter } = parsed.data
+  const user = commenter.display_name?.trim() || commenter.name?.trim()
   return [
     {
       offsetSeconds: parsed.data.content_offset_seconds,
-      userId: String(parsed.data.commenter._id),
+      userId: String(commenter._id),
+      ...(user && { user }),
       text: parsed.data.message.body,
     },
   ]

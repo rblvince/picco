@@ -2,6 +2,8 @@
 export interface ChatMessage {
   readonly offsetSeconds: number
   readonly userId: string
+  /** The name the chat shows (display name, else login); absent in exports without it. */
+  readonly user?: string
   readonly text: string
 }
 

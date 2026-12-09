@@ -100,7 +100,7 @@ describe('project renders', () => {
       expect(updated.subtitles).toBe(true)
     })
 
-    it('opens on the peak: the moment first, a flash on the seam, the peak tag on its second showing', async () => {
+    it('opens on the peak: the moment first, no flash on the seam, the peak tag on its second showing', async () => {
       const project = projectOf()
       const finish = { ...project.finish, signature: true }
       const opened = withColdOpen({ ...project, finish }, { start: clip.peakAt - 0.3, end: clip.peakAt + 1.2 })
@@ -109,8 +109,8 @@ describe('project renders', () => {
       await renderProject(root, 'run1', 1, opened, deps)
 
       const tagAt = formatAssTime(1.5 + clip.peakAt - first.start)
-      expect(ass).toMatch(new RegExp(`^Dialogue: 22,${tagAt.replace(/\./g, '\\.')},.*IL PICCO$`, 'm'))
-      expect(ass).toMatch(/^Dialogue: 32,0:00:01\.50,/m)
+      expect(ass).toMatch(new RegExp(`^Dialogue: 26,${tagAt.replace(/\./g, '\\.')},.*IL PICCO$`, 'm'))
+      expect(ass).not.toMatch(/^Dialogue: 32,/m)
     })
 
     it('turns the spoken word on an emphasis into a keyword', async () => {
@@ -128,7 +128,7 @@ describe('project renders', () => {
 
       await renderProject(root, 'run1', 1, { ...project, emphases: [start + 3.25] }, deps)
 
-      expect(filterOf(calls[0]!.args)).toContain('(in/30-3.250)')
+      expect(filterOf(calls[0]!.args)).toContain('(n/30-3.250)')
     })
 
     it('mixes the sound cues of the edit at their times on the clip', async () => {
@@ -149,17 +149,47 @@ describe('project renders', () => {
 
       await renderProject(root, 'run1', 1, opened, deps)
 
-      expect(filterOf(calls[0]!.args)).toContain(`(in/30-${(1.5 + clip.peakAt - first.start).toFixed(3)})`)
+      expect(filterOf(calls[0]!.args)).toContain(`(n/30-${(1.5 + clip.peakAt - first.start).toFixed(3)})`)
     })
 
-    it('keeps only the hook and the peak when the cinema preset draws its own chrome', async () => {
+    it('draws no clock, meter or chat cards over the picture, and no chat panel over a focus frame', async () => {
       const project = projectOf()
       const finish = { ...project.finish, signature: true }
 
-      await renderProject(root, 'run1', 1, { ...project, finish }, deps)
-      expect(ass).toMatch(/LIVE {2}\d+:\d\d:\d\d$/m)
-      await renderProject(root, 'run1', 1, { ...project, finish, preset: 'cinema' }, deps)
+      await renderProject(root, 'run1', 1, { ...project, finish, preset: 'focus' }, deps)
       expect(ass).not.toMatch(/LIVE/)
+      expect(ass).not.toMatch(/MSG\/S/)
+    })
+
+    it.each(['cinema', 'split'] as const)('gives the real chat its own panel under a %s picture, with authors and the loudest reaction', async (preset) => {
+      const project = projectOf()
+      const finish = { ...project.finish, signature: true }
+      const at = (offset: number) => clip.peakAt + offset
+      const comment = (offset: number, user: string, body: string) => ({ content_offset_seconds: at(offset), commenter: { _id: user, display_name: user }, message: { body } })
+      const comments = [
+        comment(-2, 'Mario', 'ma dai'),
+        comment(-1, 'Luca', 'NOOO'),
+        comment(-0.5, 'Anna', 'nooooo'),
+        comment(0, 'Gio', 'Nooo!'),
+        comment(0.2, 'Bea', 'che giocata'),
+      ]
+      await writeFile(join(dir, 'chat.json'), JSON.stringify({ comments }))
+
+      await renderProject(root, 'run1', 1, { ...project, finish, preset }, deps)
+
+      expect(ass).toMatch(/CHAT LIVE$/m)
+      expect(ass).toContain('Mario{\\c&HFFFFFF&}  ma dai')
+      expect(ass).toContain('Bea{\\c&HFFFFFF&}  che giocata')
+      expect(ass).toMatch(/«NOOO» ×3$/m)
+    })
+
+    it('seats the captions on the bottom edge of the picture when the chat panel is under it', async () => {
+      const project = projectOf()
+      const finish = { ...project.finish, subtitles: true }
+
+      await renderProject(root, 'run1', 1, { ...project, finish, preset: 'cinema' }, withWhisper)
+
+      expect(ass).toMatch(/,Caption,,0,0,8\d\d,,/)
     })
 
     it('answers 503 for karaoke without whisper and 400 for a project that does not fit the clip', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatAssTime } from '../src/core/ass.ts'
 import { feedLines } from '../src/core/chat-feed.ts'
-import { chatFeed, FEED_EVERY } from '../src/core/chat-scene.ts'
+import { chatFeed, chatRate, FEED_EVERY } from '../src/core/chat-scene.ts'
 
 const at = (seconds: number): string => formatAssTime(seconds)
 const startOf = (line: string): string => line.split(',')[1] as string
@@ -52,6 +52,15 @@ describe('chatFeed', () => {
       { at: 1.1, text: 'ahahahah' },
     ])
     expect(feed.highlight?.steps).toEqual([{ at: 1, count: 3 }])
+  })
+
+  it('keeps who wrote each line, and lets a busier panel take lines faster', () => {
+    const messages = [
+      { at: 1, user: 'Mario', text: 'ma dai' },
+      { at: 1.3, user: 'Luca', text: 'troppo forte' },
+    ]
+    expect(chatFeed(messages).lines).toEqual([{ at: 1, user: 'Mario', text: 'ma dai' }])
+    expect(chatFeed(messages, 0.25).lines.map((line) => line.user)).toEqual(['Mario', 'Luca'])
   })
 
   it('highlights nothing when no reaction repeats', () => {
@@ -105,5 +114,21 @@ describe('feedLines', () => {
 
   it('draws nothing without chat', () => {
     expect(feedLines({ lines: [], highlight: null }, window)).toEqual([])
+  })
+})
+
+describe('chatRate', () => {
+  it('reads the messages per second over the last two seconds, one step each time it changes', () => {
+    const burst = Array.from({ length: 8 }, (_, i) => ({ at: 2 + i * 0.1, text: 'x' }))
+    const steps = chatRate([{ at: 0.2, text: 'a' }, ...burst], 4)
+
+    expect(steps[0]).toEqual({ at: 0, count: 0 })
+    expect(steps.find((step) => step.at === 3)?.count).toBe(4)
+    expect(Math.max(...steps.map((step) => step.count))).toBe(4)
+    expect(steps.every((step, i) => i === 0 || step.count !== steps[i - 1]?.count)).toBe(true)
+  })
+
+  it('is a single zero step for a silent chat', () => {
+    expect(chatRate([], 3)).toEqual([{ at: 0, count: 0 }])
   })
 })

@@ -29,7 +29,7 @@ export interface ZoomStep {
 
 /**
  * The framing changes of the zoom cuts: one per jump; a razor split that skips no time keeps the frame. The
- * cold open seam already has its flash: the clip proper starts at 100%.
+ * cold open seam is not a jump: the renderer starts a new shot there on its own.
  */
 export function zoomSteps(project: ClipProject): ZoomStep[] {
   if (!project.finish.zoomCuts) return []
@@ -84,11 +84,13 @@ export function emphasisTimes(project: ClipProject): number[] {
 
 const firstValue = (value: Animatable): number => (typeof value === 'number' ? value : (value[0]?.value ?? 0))
 
-/** Where a zoom should centre on the output: the cam layer when the layout has one, else the frame centre. */
+/** Where a zoom should centre on the output: the cam layer when the layout has one, else the game picture, else the frame centre. */
 export function focusPoint(project: ClipProject): { readonly x: number; readonly y: number } {
-  const cam = project.layers.find((layer): layer is VideoLayer => layer.kind === 'video' && layer.id === 'cam')
-  if (!cam) return { x: OUT_W / 2, y: OUT_H / 2 }
-  return { x: firstValue(cam.transform.x), y: firstValue(cam.transform.y) }
+  const videoNamed = (id: string): VideoLayer | undefined =>
+    project.layers.find((layer): layer is VideoLayer => layer.kind === 'video' && layer.id === id)
+  const subject = videoNamed('cam') ?? videoNamed('game')
+  if (!subject) return { x: OUT_W / 2, y: OUT_H / 2 }
+  return { x: firstValue(subject.transform.x), y: firstValue(subject.transform.y) }
 }
 
 const withoutFocusLayer = (layers: readonly Layer[]): Layer[] => layers.filter((layer) => layer.id !== REACTION_FOCUS_ID)

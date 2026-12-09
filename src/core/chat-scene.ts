@@ -72,11 +72,14 @@ export function chatCards(messages: readonly string[]): ChatCard[] {
 export interface TimedMessage {
   readonly at: number
   readonly text: string
+  /** The author as the chat shows it; absent when the export has no name. */
+  readonly user?: string
 }
 
 export interface FeedLine {
   readonly at: number
   readonly text: string
+  readonly user?: string
 }
 
 export interface CountStep {
@@ -104,6 +107,7 @@ interface Keyed {
   readonly at: number
   readonly text: string
   readonly key: string
+  readonly user?: string
 }
 
 function keyed(messages: readonly TimedMessage[]): Keyed[] {
@@ -112,7 +116,7 @@ function keyed(messages: readonly TimedMessage[]): Keyed[] {
     .flatMap((message) => {
       const text = readable(message.text)
       const key = text === null ? '' : keyOf(text)
-      return text !== null && key.length > 0 ? [{ at: message.at, text, key }] : []
+      return text !== null && key.length > 0 ? [{ at: message.at, text, key, ...(message.user && { user: message.user }) }] : []
     })
 }
 
@@ -130,8 +134,8 @@ function mostRepeated(items: readonly Keyed[]): readonly Keyed[] | null {
   return best && best.length > 1 ? best : null
 }
 
-/** The chat to show under the clip: a readable trickle of messages and the reaction it repeated most. */
-export function chatFeed(messages: readonly TimedMessage[]): ChatFeed {
+/** The chat to show under the clip: a readable trickle of messages (one every `every` seconds at most) and the reaction it repeated most. */
+export function chatFeed(messages: readonly TimedMessage[], every = FEED_EVERY): ChatFeed {
   const items = keyed(messages)
   const top = mostRepeated(items)
   const topKey = top?.[0]?.key ?? null
@@ -139,9 +143,23 @@ export function chatFeed(messages: readonly TimedMessage[]): ChatFeed {
     .filter((item) => item.key !== topKey)
     .reduce<Keyed[]>((kept, item) => {
       const last = kept.at(-1)
-      return last && (item.at - last.at < FEED_EVERY || last.key === item.key) ? kept : [...kept, item]
+      return last && (item.at - last.at < every || last.key === item.key) ? kept : [...kept, item]
     }, [])
-    .map(({ at, text }) => ({ at, text }))
+    .map(({ at, text, user }) => ({ at, text, ...(user && { user }) }))
   const highlight = top ? { text: (top[0] as Keyed).text, steps: countSteps(top) } : null
   return { lines, highlight }
+}
+
+/** The chat speed is read over this trailing window, and sampled this often. */
+const RATE_WINDOW = 2
+const RATE_STEP = 0.5
+
+/** Messages per second over the trailing window, from 0 to `duration`, one step each time the rounded value changes. */
+export function chatRate(messages: readonly TimedMessage[], duration: number): CountStep[] {
+  const times = messages.map((message) => message.at)
+  const samples = Array.from({ length: Math.floor(duration / RATE_STEP) + 1 }, (_, i) => i * RATE_STEP)
+  return samples.reduce<CountStep[]>((steps, at) => {
+    const count = Math.round(times.filter((t) => t > at - RATE_WINDOW && t <= at).length / RATE_WINDOW)
+    return steps.at(-1)?.count === count ? steps : [...steps, { at, count }]
+  }, [])
 }

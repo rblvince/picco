@@ -1,6 +1,7 @@
-import { sanitizeAssText } from './ass.ts'
+import { FRAME_H, FRAME_W, sanitizeAssText } from './ass.ts'
 import { feedLines, type FeedWindow } from './chat-feed.ts'
-import type { ChatCard, ChatFeed } from './chat-scene.ts'
+import { PICTURE_H, panelLines } from './chat-panel.ts'
+import type { ChatCard, ChatFeed, CountStep, FeedLine } from './chat-scene.ts'
 import {
   bugLines,
   cardLines,
@@ -9,11 +10,12 @@ import {
   LOOP_SECONDS,
   meterLines,
   peakLines,
-  seamLines,
   peakWindow,
   titleLines,
   TITLE_SECONDS,
   type GameBox,
+  type PeakReaction,
+  type Point,
 } from './diretta.ts'
 import { spanOffsets, type Span } from './cuts.ts'
 import type { HookSlot } from './edl/types.ts'
@@ -55,6 +57,10 @@ export interface Signature {
   readonly minimal?: boolean
   /** Output seconds where a cold open hands over to the top of the clip; absent or null without one. */
   readonly seamSeconds?: number | null
+  /** The chat panel under the picture: the messages with their authors and the chat speed; absent hides it. */
+  readonly panel?: { readonly lines: readonly FeedLine[]; readonly rate: readonly CountStep[] } | null
+  /** The reaction pinned under the peak stamp. */
+  readonly reaction?: PeakReaction | null
 }
 
 /** Styles the signature needs, added to the karaoke script. */
@@ -102,19 +108,25 @@ function feedWindow(signature: Signature, duration: number, peak: number | null)
   }
 }
 
+/** Where the peak stamp lands: the middle of the game, of the picture over the chat panel, or of the frame. */
+function stampCentre(game: GameBox | null, withPanel: boolean): Point {
+  if (game) return { x: Math.round(game.x + game.width / 2), y: Math.round(game.y + game.height / 2) }
+  return { x: FRAME_W / 2, y: Math.round((withPanel ? PICTURE_H : FRAME_H) * STAMP_HEIGHT) }
+}
+const STAMP_HEIGHT = 0.42
+
 /** Every Diretta line for a clip of the given length; a minimal signature keeps only the hook and the peak. */
 export function signatureLines(signature: Signature, duration: number): string[] {
   const peak = signature.peakSeconds !== null && signature.peakSeconds >= 0 && signature.peakSeconds < duration ? signature.peakSeconds : null
   const full = !signature.minimal
   const game = signature.game ?? null
-  const seam = signature.seamSeconds != null && signature.seamSeconds > 0 && signature.seamSeconds < duration ? signature.seamSeconds : null
   return [
     ...(full ? bugLines(duration, signature.clockStart ?? null) : []),
     ...(full ? meterLines(signature.heat, duration, peak) : []),
     ...(full && game ? gameFrameLines(game, duration) : []),
     ...(signature.hook ? titleLines(signature.hook, signature.hookSlot, duration, signature.loop ?? false) : []),
-    ...(seam !== null ? seamLines(seam) : []),
-    ...(peak !== null ? peakLines(peak, game) : []),
+    ...(signature.panel ? panelLines({ ...signature.panel, peak, duration }) : []),
+    ...(peak !== null ? peakLines(peak, duration, stampCentre(game, Boolean(signature.panel)), signature.reaction ?? null) : []),
     ...(full && signature.feed ? feedLines(signature.feed, feedWindow(signature, duration, peak)) : []),
     ...(full && peak !== null && signature.chat ? cardLines(signature.chat, peak, duration, game) : []),
   ]

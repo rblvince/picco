@@ -82,10 +82,11 @@ describe('buildAss with the Picco signature', () => {
     expect(lines.filter((line) => line.startsWith('Dialogue: 9,'))).toHaveLength(3)
   })
 
-  it('fires the stinger, the flash and the chat cards at the peak, and pops the words there bigger', () => {
+  it('tags the peak without a stinger or a flash, slides the chat cards in, and pops the words there bigger', () => {
     const lines = full()
-    expect(lines.some((line) => line.includes('0:00:03.45') && line.endsWith('MOMENTO PICCO'))).toBe(true)
-    expect(lines.some((line) => line.startsWith('Dialogue: 32,0:00:04.00,0:00:04.15,'))).toBe(true)
+    expect(lines.some((line) => line.includes('MOMENTO PICCO'))).toBe(false)
+    expect(lines.some((line) => line.startsWith('Dialogue: 32,'))).toBe(false)
+    expect(lines.some((line) => line.includes('0:00:04.00') && line.endsWith('IL PICCO'))).toBe(true)
     expect(lines.some((line) => line.endsWith('×12'))).toBe(true)
     expect(lines.find((line) => line.includes('}ESPLODE'))).toContain('\\fscx135')
     expect(lines.find((line) => line.includes('}CIAO'))).toContain('\\fscx118')
@@ -103,10 +104,9 @@ describe('buildAss with the Picco signature', () => {
     expect(lines.some((line) => /,(DBlack|DBold|DShape),/.test(line))).toBe(false)
   })
 
-  it('flashes the seam after a cold open, and only then', () => {
+  it('never washes the frame grey at the cold open seam', () => {
     const flashes = (sig: object): number => dialogues(buildAss(cues, { durationSeconds: 8, signature: { ...signature, ...sig } })).filter((l) => l.includes(',0:00:01.60,')).length
-    expect(flashes({ seamSeconds: 1.6 })).toBe(1)
-    expect(flashes({})).toBe(0)
+    expect(flashes({ seamSeconds: 1.6 })).toBe(0)
   })
 
   it('keeps only the hook and the peak for a minimal signature', () => {
@@ -114,6 +114,17 @@ describe('buildAss with the Picco signature', () => {
     expect(lines.some((line) => line.endsWith('CHAT') || /\}LIVE( |$)/.test(line) || line.includes('×12'))).toBe(false)
     expect(lines.some((line) => /QUANDO LA(\\N| )CHAT ESPLODE$/.test(line))).toBe(true)
     expect(lines.some((line) => line.endsWith('IL PICCO'))).toBe(true)
+  })
+
+  it('draws the chat panel even in a minimal signature, with the peak stamp over the picture above it', () => {
+    const panel = { lines: [{ at: 1, user: 'Mario', text: 'ma dai' }], rate: [{ at: 0, count: 4 }] }
+    const lines = signatureLines({ ...signature, minimal: true, game: null, panel, reaction: { text: 'nooo', count: 9 } }, 8)
+    expect(lines.some((line) => line.endsWith('CHAT LIVE'))).toBe(true)
+    expect(lines.some((line) => line.includes('Mario'))).toBe(true)
+    expect(lines.some((line) => line.endsWith('«NOOO» ×9'))).toBe(true)
+    const stamp = lines.find((line) => line.endsWith('IL PICCO') && line.includes('\\move(')) ?? ''
+    const [, y] = /\\move\(\d+,(\d+),/.exec(stamp) ?? []
+    expect(Number(y)).toBeLessThan(1160)
   })
 
   it('declares the EDL text style and burns the editor layers between karaoke and signature', () => {

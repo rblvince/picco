@@ -2,6 +2,7 @@ import { dialogue, FRAME_H, FRAME_W, PICCO_YELLOW_BGR, sanitizeAssText } from '.
 import type { ChatCard } from './chat-scene.ts'
 import { valueAt } from './edl/evaluate.ts'
 import type { HookSlot, Layer } from './edl/types.ts'
+import { SAFE_ZONES } from './edl/safe-zones.ts'
 
 /**
  * «Diretta»: the Picco look drawn as ASS on top of the clip, like a live broadcast graphic. A station bug with
@@ -208,49 +209,92 @@ export function titleLines(hook: string, slot: HookSlot | undefined, duration: n
   return loop && seam > TITLE_SECONDS ? [...opening, ...titleSet(text, slot, seam, duration, false)] : opening
 }
 
-// ── Peak: stinger, flash and corner tag ────────────────────────────────────────────────────────────────────
-const STINGER_LEAD = 0.55
-const STINGER = { y: 500, h: 150, stripe: 22 }
-const FLASH_SECONDS = 0.15
-const FLASH_ALPHA = '8C'
-const TAG_SECONDS = 2.5
+// ── Peak: the stamp ────────────────────────────────────────────────────────────────────────────────────────
 export const DEFAULT_GAME: GameBox = { x: 0, y: 653, width: FRAME_W, height: 607 }
 
-function stingerLines(peak: number): string[] {
-  const start = peak - STINGER_LEAD
-  const cx = FRAME_W / 2
-  const turn = `\\org(${cx},${STINGER.y})\\frz6\\fad(0,120)`
-  const slide = (path: string, color: string): string =>
-    `{\\an7\\move(-${FRAME_W},0,0,0,0,160)${turn}\\bord0\\shad0\\c&H${color}&\\p1}${path}`
-  const band = box(-120, STINGER.y - STINGER.h / 2, FRAME_W + 240, STINGER.h)
-  const stripe = box(-120, STINGER.y + STINGER.h / 2, FRAME_W + 240, STINGER.stripe)
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
+/** The reaction the chat repeated most, and how many times it had by the peak. */
+export interface PeakReaction {
+  readonly text: string
+  readonly count: number
+}
+
+/** The stamp slams in from STAMP.from% in STAMP.slamMs, holds, then flies into the badge by STAMP.holdMs + flyMs. */
+const STAMP = { size: 150, from: 165, tilt: -4, slamMs: 140, holdMs: 1200, flyMs: 220, padX: 44, padY: 18 }
+const REACTION = { size: 66, gap: 34, delayMs: 160, popMs: 120 }
+const BADGE = { size: 46, dot: 9, scale: 31, pulseMs: 500, maxPulses: 80 }
+const BADGE_AT: Point = { x: MARGIN + 40, y: SAFE_ZONES.top + 34 }
+
+const ms = (seconds: number): number => Math.round(seconds * 1000)
+
+function stampLines(peak: number, end: number, at: Point): string[] {
+  const { size, from, tilt, slamMs, holdMs, flyMs } = STAMP
+  const w = textWidth('IL PICCO', size) + STAMP.padX * 2
+  const h = size + STAMP.padY * 2
+  const scale = BADGE.scale
+  const slam = `\\fscx${from}\\fscy${from}\\t(0,${slamMs},\\fscx100\\fscy100)`
+  const fly = `\\move(${at.x},${at.y},${BADGE_AT.x + Math.round((w * scale) / 200)},${BADGE_AT.y},${holdMs},${holdMs + flyMs})`
+  const shrink = `\\t(${holdMs},${holdMs + flyMs},\\fscx${scale}\\fscy${scale}\\frz0)`
+  const common = `\\an5${fly}\\frz${tilt}\\bord0\\shad0${slam}${shrink}`
   return [
-    dialogue(30, start, peak, 'DShape', slide(band, INK)),
-    dialogue(30, start, peak, 'DShape', slide(stripe, YELLOW)),
-    dialogue(31, start, peak, 'DBlack', `{\\an5\\move(${cx - FRAME_W},${STINGER.y},${cx},${STINGER.y},0,160)${turn}\\c&H${YELLOW}&\\fs112}MOMENTO PICCO`),
+    dialogue(25, peak, end, 'DShape', `{${common}\\c&H${YELLOW}&\\3c&H${INK}&\\bord8\\p1}${box(0, 0, w, h)}`),
+    dialogue(26, peak, end, 'DBlack', `{${common}\\c&H${INK}&\\fs${size}}IL PICCO`),
   ]
 }
 
-/** MOMENTO PICCO just before the peak, a white flash on it and the IL PICCO tag in the game's corner. */
-const flashLine = (at: number): string =>
-  dialogue(32, at, at + FLASH_SECONDS, 'DShape', draw(WHITE, box(0, 0, FRAME_W, FRAME_H), `\\alpha&H${FLASH_ALPHA}&\\t(\\alpha&HFF&)`))
+function reactionLines(peak: number, end: number, at: Point, reaction: PeakReaction | null): string[] {
+  const text = reaction ? sanitizeAssText(reaction.text).trim() : ''
+  if (!reaction || text.length === 0 || reaction.count < 2) return []
+  const start = peak + REACTION.delayMs / 1000
+  if (start >= end) return []
+  const y = at.y + STAMP.size / 2 + STAMP.padY + REACTION.gap + REACTION.size / 2
+  const pop = `\\fscx130\\fscy130\\t(0,${REACTION.popMs},\\fscx100\\fscy100)\\fad(60,180)`
+  return [
+    dialogue(26, start, end, 'DBlack', `{\\an5\\pos(${at.x},${y})\\frz${STAMP.tilt}\\c&HFFFFFF&\\3c&H${INK}&\\bord7\\shad0\\fs${REACTION.size}${pop}}«${text}» ×${reaction.count}`),
+  ]
+}
 
-/** The white flash where a cold open hands over to the top of the clip (spec M4). */
-export const seamLines = (seam: number): string[] => [flashLine(seam)]
+function badgeLines(start: number, duration: number): string[] {
+  if (start >= duration) return []
+  const pulses = Math.min(BADGE.maxPulses, Math.ceil(ms(duration - start) / BADGE.pulseMs))
+  const pulse = Array.from({ length: pulses }, (_, i) => {
+    const t0 = i * BADGE.pulseMs
+    const alpha = i % 2 === 0 ? '&HC0&' : '&H00&'
+    return `\\t(${t0},${t0 + BADGE.pulseMs},\\alpha${alpha})`
+  }).join('')
+  const w = textWidth('IL PICCO', BADGE.size) + 2 * 18 + BADGE.dot * 2 + 12
+  const h = BADGE.size + 16
+  const left = BADGE_AT.x - 40
+  const top = BADGE_AT.y - h / 2
+  const dotX = left + 18 + BADGE.dot
+  const k = Math.round(BADGE.dot * 0.55)
+  const r = BADGE.dot
+  const cy = BADGE_AT.y
+  const disc = `m ${dotX} ${cy - r} b ${dotX + k} ${cy - r} ${dotX + r} ${cy - k} ${dotX + r} ${cy} b ${dotX + r} ${cy + k} ${dotX + k} ${cy + r} ${dotX} ${cy + r} b ${dotX - k} ${cy + r} ${dotX - r} ${cy + k} ${dotX - r} ${cy} b ${dotX - r} ${cy - k} ${dotX - k} ${cy - r} ${dotX} ${cy - r}`
+  return [
+    dialogue(25, start, duration, 'DShape', `{\\an7\\pos(0,0)\\bord0\\shad0\\c&H${YELLOW}&\\fad(120,0)\\p1}${box(left, top, w, h)}`),
+    dialogue(26, start, duration, 'DShape', `{\\an7\\pos(0,0)\\bord0\\shad0\\c&H${RED}&${pulse}\\p1}${disc}`),
+    dialogue(26, start, duration, 'DBlack', `{\\an4\\pos(${dotX + r + 12},${cy})\\c&H${INK}&\\fs${BADGE.size}\\fad(120,0)}IL PICCO`),
+  ]
+}
 
-export function peakLines(peak: number, game: GameBox | null): string[] {
-  const area = game ?? DEFAULT_GAME
-  const flash = flashLine(peak)
-  const tagX = area.x + area.width - 32
-  const tagY = area.y + 32
-  const tag = dialogue(
-    22,
-    peak,
-    peak + TAG_SECONDS,
-    'DBlack',
-    `{\\an9\\pos(${tagX},${tagY})\\c&H${YELLOW}&\\3c&H${INK}&\\bord4\\fs62\\fscx130\\fscy130\\t(0,160,\\fscx100\\fscy100)\\fad(0,200)}IL PICCO`,
-  )
-  return [...(peak >= STINGER_LEAD ? stingerLines(peak) : []), flash, tag]
+/**
+ * The peak as an event: IL PICCO slams in at `at` (the middle of the picture), the chat's loudest reaction pops
+ * under it, then the stamp flies into a corner badge with a pulsing live dot that stays to the end.
+ */
+export function peakLines(peak: number, duration: number, at: Point, reaction: PeakReaction | null): string[] {
+  if (peak >= duration) return []
+  const landed = peak + (STAMP.holdMs + STAMP.flyMs) / 1000
+  const stampEnd = Math.min(duration, landed)
+  return [
+    ...stampLines(peak, stampEnd, at),
+    ...reactionLines(peak, Math.min(duration, peak + STAMP.holdMs / 1000), at, reaction),
+    ...badgeLines(landed, duration),
+  ]
 }
 
 // ── Game window: corner ticks and an underline ─────────────────────────────────────────────────────────────
@@ -332,7 +376,10 @@ export function cardLines(cards: readonly ChatCard[], peak: number, duration: nu
   })
 }
 
-/** From the stinger to the last card: the stretch the peak owns above the game. */
+/** The feed steps aside this long before the peak, so the moment lands on a clear frame. */
+const PEAK_LEAD = 0.55
+
+/** From just before the peak to the last card: the stretch the peak owns above the game. */
 export function peakWindow(peak: number, duration: number): { readonly start: number; readonly end: number } {
-  return { start: Math.max(0, peak - STINGER_LEAD), end: Math.min(duration, peak + CARDS_SECONDS) }
+  return { start: Math.max(0, peak - PEAK_LEAD), end: Math.min(duration, peak + CARDS_SECONDS) }
 }

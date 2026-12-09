@@ -75,6 +75,11 @@ describe('focusPoint', () => {
     const split = makeProject([videoLayer('game'), videoLayer('cam', { transform: still({ x: 540, y: 380 }) })])
     expect(focusPoint(split)).toEqual({ x: 540, y: 380 })
   })
+
+  it('is the game picture centre when the picture sits above the chat panel', () => {
+    const cinema = makeProject([videoLayer('game', { transform: still({ x: 540, y: 580 }) })])
+    expect(focusPoint(cinema)).toEqual({ x: 540, y: 580 })
+  })
 })
 
 describe('reaction focus (Cinema → Focus → Cinema)', () => {

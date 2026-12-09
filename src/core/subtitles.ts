@@ -141,7 +141,7 @@ const HEADER = [
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
 ].join('\n')
 
-function cueLines(cue: Cue, signature: Signature | undefined, emphases: readonly number[]): string[] {
+function cueLines(cue: Cue, signature: Signature | undefined, emphases: readonly number[], marginV: number): string[] {
   const words = cue.words.map((word) => sanitizeAssText(word.text))
   const keywords = cue.words.map((word) => isKeyword(word, emphases))
   return cue.words.map((word, index) => {
@@ -153,7 +153,7 @@ function cueLines(cue: Cue, signature: Signature | undefined, emphases: readonly
       return keywords[i] ? keywordInk(t) : t
     }
     const text = words.map(shown).join(CAPTION_GAP)
-    return `Dialogue: 0,${formatAssTime(word.start)},${formatAssTime(end)},Caption,,0,0,0,,${text}`
+    return `Dialogue: 0,${formatAssTime(word.start)},${formatAssTime(end)},Caption,,0,0,${marginV},,${text}`
   })
 }
 
@@ -166,6 +166,8 @@ export interface AssOptions {
   readonly layers?: readonly string[]
   /** Seconds into the edited clip of each emphasis: the words on them become keywords. */
   readonly emphasisSeconds?: readonly number[]
+  /** Output y of the captions' baseline, e.g. the bottom of a picture over the chat panel; absent keeps the style's. */
+  readonly captionBottom?: number | null
 }
 
 /** A full-width rectangle revealed left to right by an animated clip. */
@@ -181,7 +183,9 @@ export function buildAss(cues: readonly Cue[], options: AssOptions = {}): string
   const bar = duration ? [progressBar(duration)] : []
   const signature = duration ? options.signature : undefined
   const marks = signature && duration ? signatureLines(signature, duration) : []
-  return [HEADER, ...bar, ...marks, ...(options.layers ?? []), ...cues.flatMap((cue) => cueLines(cue, signature, options.emphasisSeconds ?? [])), ''].join('\n')
+  const marginV = options.captionBottom ? Math.max(0, Math.round(FRAME_H - options.captionBottom)) : 0
+  const captions = cues.flatMap((cue) => cueLines(cue, signature, options.emphasisSeconds ?? [], marginV))
+  return [HEADER, ...bar, ...marks, ...(options.layers ?? []), ...captions, ''].join('\n')
 }
 
 /** Words spoken inside the kept spans, re-timed on the edited clip where the cut parts no longer exist. */

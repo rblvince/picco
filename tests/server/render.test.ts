@@ -177,7 +177,7 @@ describe('renderClip', () => {
       expect(ass).toMatch(/,DBlack,.*PICCO$/m)
       expect(ass).toMatch(/,DBold,.*CHAT$/m)
       const peak = (before.peakAt - request.start).toFixed(3)
-      expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-filter_complex') + 1]).toContain(`in/30-${peak}`)
+      expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-filter_complex') + 1]).toContain(`n/30-${peak}`)
       expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-filter_complex') + 1]).toContain('xfade=transition=fade')
       expect(calls.at(-1)!.args[calls.at(-1)!.args.indexOf('-af') + 1]).toContain('afade=t=out')
       expect(clip.subtitles).toBe(true)
@@ -203,7 +203,7 @@ describe('renderClip', () => {
       const filter = args[args.indexOf('-filter_complex') + 1] ?? ''
       const kept = before.sourceEnd - start - 0.5
       expect(ass).toMatch(/Dialogue: 0,0:00:00\.50,0:00:00\.90,Caption,/)
-      expect(filter).toContain(`in/30-${(before.peakAt - start - 0.5).toFixed(3)}`)
+      expect(filter).toContain(`n/30-${(before.peakAt - start - 0.5).toFixed(3)}`)
       expect(filter).toContain(`offset=${(kept - 0.35).toFixed(3)}`)
       // a cut at the very start leaves one segment: no join, so the loop fade runs in -af
       expect(args.join(' ')).toContain(`afade=t=out:st=${(kept - 0.3).toFixed(3)}`)

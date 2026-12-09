@@ -7,6 +7,8 @@ import { bodyTimeline } from '../core/edl/cold-open.ts'
 import { focusPoint, zoomSteps, type ZoomStep } from '../core/edl/rhythm.ts'
 import { extentOf, isChronological } from '../core/edl/segments.ts'
 import type { PlacedSound } from '../core/edl/sound.ts'
+import type { Appearance } from '../core/mascot.ts'
+import { mascotChain, mascotInputs } from './mascot-overlay.ts'
 import type { ClipProject } from '../core/edl/types.ts'
 import { soundInputs, soundMixGraph } from './sound-mix.ts'
 
@@ -311,6 +313,8 @@ export interface ProjectExtras {
   readonly emphasisSeconds?: readonly number[]
   /** Sound effects placed on the edited clip (spec M6), mixed over the voice with light ducking. */
   readonly sounds?: readonly PlacedSound[]
+  /** The Bulbo and its 8-bit effects (spec 2026-12-09 "mascotte"), overlaid after the subtitles. */
+  readonly mascot?: readonly Appearance[]
 }
 
 function motionOf(project: ClipProject, extras: ProjectExtras): Motion | null {
@@ -344,8 +348,11 @@ function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras):
     ...(finish.loop ? [loopTail(outputDuration(project), fps)] : []),
     ...(extras.subtitlesPath === undefined ? [] : [subtitleFilter(extras.subtitlesPath)]),
   ]
-  if (steps.length === 0) return picture
-  return `${picture.slice(0, -GRAPH_TAIL.length)}${steps.join(',')},${GRAPH_TAIL}`
+  const graph = steps.length === 0 ? picture : `${picture.slice(0, -GRAPH_TAIL.length)}${steps.join(',')},${GRAPH_TAIL}`
+  const mascot = extras.mascot ?? []
+  if (mascot.length === 0) return graph
+  const firstInput = headInputCount(project, head) + (extras.sounds ?? []).length
+  return `${graph.slice(0, -'[v]'.length)}[base];${mascotChain(mascot, firstInput, '[base]', '[v]')}`
 }
 
 const gainFilter = ({ gainDb, muted }: ClipProject['audio']): string => (muted ? 'volume=0' : `volume=${gainDb.toFixed(2)}dB`)
@@ -369,13 +376,15 @@ function audioPlan(project: ClipProject, head: Head, sounds: readonly PlacedSoun
 export function projectArgs(inputPath: string, project: ClipProject, outputPath: string, extras: ProjectExtras = {}): string[] {
   const head = headOf(project)
   const sounds = extras.sounds ?? []
+  const mascot = extras.mascot ?? []
   const video = projectFilter(project, head, extras)
   const audio = audioPlan(project, head, sounds)
   return [
     '-hide_banner',
     '-y',
-    ...headInputs(inputPath, project, head, sounds.length > 0),
+    ...headInputs(inputPath, project, head, sounds.length > 0 || mascot.length > 0),
     ...soundInputs(sounds),
+    ...mascotInputs(mascot, renderFps(project.source.fps)),
     '-filter_complex',
     audio.graph === null ? video : `${video};${audio.graph}`,
     '-map',

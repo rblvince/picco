@@ -1,4 +1,5 @@
 import { withColdOpen } from '../src/core/edl/cold-open.ts'
+import type { Appearance } from '../src/core/mascot.ts'
 import { describe, expect, it } from 'vitest'
 import { parseLayout, parseRegion, projectArgs, projectPreviewArgs, sfxPath } from '../src/infra/vertical.ts'
 import { cutsOf, makeProject, rangeOf, videoLayer } from './edl/fixtures.ts'
@@ -281,5 +282,36 @@ describe('projectPreviewArgs', () => {
   it('clamps a moment past the end to the last frame of the clip', () => {
     const args = projectPreviewArgs('/in/src.mp4', makeProject(), '/out/p.jpg', 99)
     expect(Number(args[args.indexOf('-ss') + 1])).toBeCloseTo(39.967, 2)
+  })
+})
+
+describe('projectArgs: the mascot', () => {
+  const plain = makeProject(undefined, { finish: { ...makeProject().finish, punchIn: false, loop: false } })
+  const mascot: Appearance[] = [{ sheet: 'bulbo', row: 'idle', start: 0, end: 30, x: 756, y: 1184, scale: 6, loop: true }]
+  const sounds = [{ at: 0, sound: 'whoosh' as const }, { at: 12.5, sound: 'impact' as const }]
+
+  it('overlays the mascot after the subtitles', () => {
+    const graph = graphOf(projectArgs('in.mp4', plain, 'out.mp4', { mascot, subtitlesPath: '/tmp/c.ass' }))
+    expect(graph.indexOf('ass=filename')).toBeGreaterThan(-1)
+    expect(graph.indexOf('ass=filename')).toBeLessThan(graph.indexOf('[mzs0]overlay='))
+    expect(graph).toContain('[v]')
+  })
+
+  it('puts the sheets after the sound effects and keeps the audio map', () => {
+    const args = projectArgs('in.mp4', plain, 'out.mp4', { mascot, sounds })
+    const inputs = args.flatMap((arg, i) => (arg === '-i' ? [args[i + 1]] : []))
+    expect(inputs.slice(0, 3)).toEqual(['in.mp4', sfxPath('whoosh'), sfxPath('impact')])
+    expect(inputs[3]).toMatch(/assets\/mascot\/bulbo\.png$/)
+    expect(graphOf(args)).toContain('[3:v]')
+    expect(args).toEqual(expect.arrayContaining(['-map', '[a]', '-map', '[v]']))
+  })
+
+  it('trims the source on its own side when the sheets follow it', () => {
+    const args = projectArgs('in.mp4', plain, 'out.mp4', { mascot })
+    expect(args.slice(2, 8)).toEqual(['-ss', '10.000', '-t', '30.000', '-i', 'in.mp4'])
+  })
+
+  it('changes nothing without a mascot', () => {
+    expect(projectArgs('in.mp4', plain, 'out.mp4', { mascot: [] })).toEqual(projectArgs('in.mp4', plain, 'out.mp4'))
   })
 })

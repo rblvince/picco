@@ -1,0 +1,50 @@
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { Appearance } from '../src/core/mascot.ts'
+import { MASCOT_DIR } from '../src/core/mascot-manifest.ts'
+import { mascotChain, mascotInputs } from '../src/infra/mascot-overlay.ts'
+
+const bulboPeak: Appearance = { sheet: 'bulbo', row: 'peak', start: 9.8, end: 11.4, x: 756, y: 1184, scale: 6, loop: true }
+const heart: Appearance = { sheet: 'fx', row: 'heart', start: 3, end: 3.5, x: 700, y: 1100, scale: 6, loop: false }
+const logo: Appearance = { sheet: 'logo', row: null, start: 11.42, end: 20, x: 60, y: 162, scale: 3, loop: false }
+const inputsOf = (args: readonly string[]): string[] => args.flatMap((arg, i) => (arg === '-i' ? [args[i + 1] as string] : []))
+
+describe('mascotInputs', () => {
+  it('one looping input per sheet used, in the order bulbo, fx, logo', () => {
+    const only = mascotInputs([bulboPeak], 30)
+    expect(only).toEqual(['-loop', '1', '-framerate', '30', '-i', join(MASCOT_DIR, 'bulbo.png')])
+    expect(inputsOf(mascotInputs([logo, heart, bulboPeak], 30))).toEqual(['bulbo.png', 'fx.png', 'logo.png'].map((f) => join(MASCOT_DIR, f)))
+    expect(mascotInputs([], 30)).toEqual([])
+  })
+})
+
+describe('mascotChain', () => {
+  it('crops the row frame by frame, scales it with nearest neighbour and overlays it in its window', () => {
+    const chain = mascotChain([bulboPeak], 3, '[base]', '[v]')
+    expect(chain.startsWith('[3:v]')).toBe(true)
+    expect(chain).toContain(`crop=32:36:'32*mod(floor((t-9.8)*12),10)':72`)
+    expect(chain).toContain('scale=iw*6:ih*6:flags=neighbor')
+    expect(chain).toContain(`[base]`)
+    expect(chain).toContain(`overlay=756:1184:enable='between(t,9.8,11.4)'`)
+    expect(chain.endsWith('[v]')).toBe(true)
+  })
+
+  it('holds the last frame of a row that plays once', () => {
+    const chain = mascotChain([heart], 1, '[base]', '[v]')
+    expect(chain).toContain(`crop=12:24:'12*min(floor((t-3)*12),5)':0`)
+    expect(chain).not.toContain('mod(')
+  })
+
+  it('feeds several uses of one sheet from a single split input', () => {
+    const chain = mascotChain([bulboPeak, { ...bulboPeak, row: 'laugh', start: 11.4, end: 13.4 }, heart, logo], 3, '[base]', '[v]')
+    expect(chain).toContain('[3:v]split=2')
+    expect(chain).toContain('[4:v]')
+    expect(chain).toContain('[5:v]')
+    expect(chain).toContain(`crop=32:36:'32*mod(floor((t-11.4)*12),8)':108`)
+    expect(chain.match(/overlay=/g)).toHaveLength(4)
+  })
+
+  it('passes the picture through when there is nothing to show', () => {
+    expect(mascotChain([], 3, '[base]', '[v]')).toBe('[base]null[v]')
+  })
+})

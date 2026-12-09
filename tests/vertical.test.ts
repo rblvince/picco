@@ -297,6 +297,13 @@ describe('projectArgs: the mascot', () => {
     expect(graph).toContain('[v]')
   })
 
+  it('gives every label in the graph one producer, so the mascot never takes the layout backdrop', () => {
+    const graph = graphOf(projectArgs('in.mp4', { ...plain, preset: 'cinema' }, 'out.mp4', { mascot }))
+    const produced = [...graph.matchAll(/\[([a-z][a-z0-9]*)\](?=;|$)/g)].map((m) => m[1])
+    expect(produced.length).toBeGreaterThan(0)
+    expect(new Set(produced).size).toBe(produced.length)
+  })
+
   it('puts the sheets after the sound effects and keeps the audio map', () => {
     const args = projectArgs('in.mp4', plain, 'out.mp4', { mascot, sounds })
     const inputs = args.flatMap((arg, i) => (arg === '-i' ? [args[i + 1]] : []))

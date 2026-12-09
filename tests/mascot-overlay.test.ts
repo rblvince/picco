@@ -44,6 +44,14 @@ describe('mascotChain', () => {
     expect(chain.match(/overlay=/g)).toHaveLength(4)
   })
 
+  it('works each sprite only inside its window and lets the picture run on once it ends', () => {
+    const chain = mascotChain([heart, logo], 1, '[base]', '[v]')
+    expect(chain).toContain(`[mzfx0]trim=start=3:end=3.5,crop=`)
+    expect(chain).toContain(`[mzlogo0]trim=start=11.42:end=20,scale=`)
+    expect(chain).not.toContain('shortest=1')
+    expect(chain.match(/:eof_action=pass/g)).toHaveLength(2)
+  })
+
   it('passes the picture through when there is nothing to show', () => {
     expect(mascotChain([], 3, '[base]', '[v]')).toBe('[base]null[v]')
   })

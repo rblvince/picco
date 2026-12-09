@@ -4,8 +4,8 @@ import { loadManifest, MASCOT_DIR, rowIndex, type SheetSpec } from '../core/masc
 
 /**
  * The mascot layer as ffmpeg (spec 2026-12-09 "mascotte"): each sheet is one looping image input, split once per
- * appearance; every appearance crops its row's frame from the clock, scales it up without smoothing and is
- * overlaid in its window, after the subtitles.
+ * appearance; every appearance is trimmed to its window, crops its row's frame from the clock, scales it up
+ * without smoothing and is overlaid there, after the subtitles; the picture runs on once a sprite ends.
  */
 
 type Sheet = Appearance['sheet']
@@ -34,8 +34,10 @@ function cropOf(spec: SheetSpec, appearance: Appearance): string {
 
 function spriteFilter(appearance: Appearance): string {
   const manifest = loadManifest()
+  // Only the window is worked: a branch cropped and scaled for the whole clip costs a render's worth of frames.
+  const window = `trim=start=${num(appearance.start)}:end=${num(appearance.end)}`
   const scale = `scale=iw*${appearance.scale}:ih*${appearance.scale}:flags=neighbor`
-  return appearance.sheet === 'logo' ? scale : `${cropOf(manifest[appearance.sheet], appearance)},${scale}`
+  return appearance.sheet === 'logo' ? `${window},${scale}` : `${window},${cropOf(manifest[appearance.sheet], appearance)},${scale}`
 }
 
 /** The filtergraph from the picture labelled `from` to `to`, with every appearance on top. */
@@ -53,7 +55,7 @@ export function mascotChain(appearances: readonly Appearance[], firstInput: numb
   const overlays = ordered.map(({ a }, i) => {
     const under = i === 0 ? from : `[mzo${i - 1}]`
     const out = i === ordered.length - 1 ? to : `[mzo${i}]`
-    return `${under}[mzs${i}]overlay=${a.x}:${a.y}:enable='between(t,${num(a.start)},${num(a.end)})':shortest=1${out}`
+    return `${under}[mzs${i}]overlay=${a.x}:${a.y}:enable='between(t,${num(a.start)},${num(a.end)})':eof_action=pass${out}`
   })
   return [...splits, ...sprites, ...overlays].join(';')
 }

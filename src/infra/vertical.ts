@@ -352,7 +352,7 @@ function projectFilter(project: ClipProject, head: Head, extras: ProjectExtras):
   const mascot = extras.mascot ?? []
   if (mascot.length === 0) return graph
   const firstInput = headInputCount(project, head) + (extras.sounds ?? []).length
-  return `${graph.slice(0, -'[v]'.length)}[base];${mascotChain(mascot, firstInput, '[base]', '[v]')}`
+  return `${graph.slice(0, -'[v]'.length)}[mzin];${mascotChain(mascot, firstInput, '[mzin]', '[v]')}`
 }
 
 const gainFilter = ({ gainDb, muted }: ClipProject['audio']): string => (muted ? 'volume=0' : `volume=${gainDb.toFixed(2)}dB`)

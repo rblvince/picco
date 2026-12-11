@@ -73,6 +73,18 @@ export async function syncApproval(
   }))
 }
 
+/**
+ * Called after a clip's caption is re-exported: a clip waiting to be posted takes the new caption,
+ * so Jarvis posts what the editor shows. Sent or published entries keep the caption they went out with.
+ */
+export async function syncCaption(feature: LibraryFeature, key: ClipKey, caption: string): Promise<void> {
+  await feature.store.update((lib) => {
+    const entry = lib.entries.find((e) => sameClip(e, key))
+    if (entry?.state !== 'due' || entry.caption === caption) return lib
+    return { ...lib, entries: updateEntry(lib.entries, key, { caption }) }
+  })
+}
+
 function applyChange(lib: Library, key: ClipKey, change: Change, now: Date): Library {
   const entry = lib.entries.find((e) => sameClip(e, key))
   if (!entry) throw new HttpError(404, `La clip ${key.rank} non è nella libreria`)

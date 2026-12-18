@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest'
-import { resolve } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { binaries, subtitleTools } from '../src/config.ts'
+
+// Local binaries live in bin/, which is not in the repository: build a fake
+// working folder so these tests pass the same on a fresh clone and on a set-up machine.
+const tempDirs: string[] = []
+
+function fakeCwd(binFiles: readonly string[]): string {
+  const dir = mkdtempSync(join(tmpdir(), 'picco-config-'))
+  tempDirs.push(dir)
+  if (binFiles.length > 0) mkdirSync(join(dir, 'bin'))
+  for (const file of binFiles) writeFileSync(join(dir, 'bin', file), '')
+  vi.spyOn(process, 'cwd').mockReturnValue(dir)
+  return dir
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 describe('binaries', () => {
   it('uses environment overrides when present', () => {
@@ -36,7 +56,13 @@ describe('binaries', () => {
   })
 
   it('uses the ffmpeg in bin/ when present, since it ships libass for subtitles', () => {
-    expect(binaries({}).ffmpeg).toBe(resolve('bin', 'ffmpeg'))
+    const dir = fakeCwd(['ffmpeg'])
+    expect(binaries({}).ffmpeg).toBe(join(dir, 'bin', 'ffmpeg'))
+  })
+
+  it('falls back to the ffmpeg on the PATH when bin/ has none', () => {
+    fakeCwd([])
+    expect(binaries({}).ffmpeg).toBe('ffmpeg')
   })
 })
 
@@ -63,7 +89,16 @@ describe('subtitleTools', () => {
     expect(subtitleTools({ PICCO_WHISPER: 'node', PICCO_WHISPER_MODEL: 'package.json', PATH: `/nowhere:${dir}` })?.whisper).toBe('node')
   })
 
-  it('defaults to the local bin/whisper-cli, else the one on the PATH', () => {
-    expect(subtitleTools({ PICCO_WHISPER_MODEL: 'package.json' })?.whisper).toMatch(/(^|\/bin\/)whisper-cli$/)
+  it('defaults to the local bin/whisper-cli', () => {
+    const dir = fakeCwd(['whisper-cli', 'model.bin'])
+    const model = join(dir, 'bin', 'model.bin')
+    expect(subtitleTools({ PICCO_WHISPER_MODEL: model })?.whisper).toBe(join(dir, 'bin', 'whisper-cli'))
+  })
+
+  it('falls back to the whisper-cli on the PATH when bin/ has none', () => {
+    const pathDir = fakeCwd(['whisper-cli', 'model.bin'])
+    const model = join(pathDir, 'bin', 'model.bin')
+    fakeCwd([])
+    expect(subtitleTools({ PICCO_WHISPER_MODEL: model, PATH: join(pathDir, 'bin') })?.whisper).toBe('whisper-cli')
   })
 })

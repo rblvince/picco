@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/React-19-3446c4" alt="React 19">
   <img src="https://img.shields.io/badge/Express-5-3446c4" alt="Express 5">
   <img src="https://img.shields.io/badge/ffmpeg-9%3A16-3446c4" alt="ffmpeg 9:16">
-  <img src="https://img.shields.io/badge/tests-1%2C156-1e7a4f" alt="1,156 tests">
+  <img src="https://img.shields.io/badge/tests-1%2C159-1e7a4f" alt="1,159 tests">
 </p>
 
 > **Logline.** A streamer's best moments are the ones where chat explodes. Picco reads a Twitch
@@ -98,7 +98,7 @@ override above.
 ## Dailies
 
 ```bash
-npm test            # 1,156 tests in 100 files (Vitest); 7 need ffmpeg in bin/
+npm test            # 1,159 tests in 100 files (Vitest); 7 need ffmpeg in bin/
 npm run coverage    # fails under 80%
 npm run typecheck   # server + web
 npm run dev:server  # API with reload on :5174

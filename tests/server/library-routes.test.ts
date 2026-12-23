@@ -121,6 +121,20 @@ describe('library routes', () => {
     expect(sync).toHaveBeenLastCalledWith({ runId: 'run1', rank: 1 })
   })
 
+  it('carries a new caption into a clip that is waiting to be posted, but not into published history', async () => {
+    const card = (caption: string) => ({ runId: 'run1', rank: 1, streamer: 'x', caption, exportedAt: NOW.toISOString() })
+    const sync = vi.fn(async (key: ClipKey) => card(`Nuova ${key.rank}`))
+    feature = { ...feature, outbox: { sync, posted: vi.fn(async () => {}) } }
+    await queueClips(1, 2)
+    await setState(1, { state: 'due', caption: 'vecchia' })
+    await setState(2, { state: 'published', caption: 'storica' })
+    await request(app()).patch('/api/runs/run1/clips/1').send({ caption: 'Nuova 1' }).expect(200)
+    await request(app()).patch('/api/runs/run1/clips/2').send({ caption: 'Nuova 2' }).expect(200)
+    const entries = (await feature.store.load()).entries
+    expect(entries.find((e) => e.rank === 1)?.caption).toBe('Nuova 1')
+    expect(entries.find((e) => e.rank === 2)?.caption).toBe('storica')
+  })
+
   it('refuses a change that does not fit the clip state', async () => {
     await queueClips(1)
     await request(app()).patch('/api/library/run1/1').send({ published: true }).expect(409)

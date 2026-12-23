@@ -67,9 +67,11 @@ describe('houseProject', () => {
     expect(project.emphases).toEqual([140])
   })
 
-  it('gives every shot change and the emphasis their sound', () => {
-    const cues = houseProject(BASE, SPOKEN).audio.cues ?? []
-    expect(cues.some((cue) => cue.sound === 'whoosh')).toBe(true)
+  it('gives the edit its 8-bit sounds: the cold open rises into the clip and the emphasis hits', () => {
+    const project = houseProject(BASE, SPOKEN)
+    const cues = project.audio.cues ?? []
+    expect(coldOpenOf(project)).not.toBeNull()
+    expect(cues.some((cue) => cue.sound === 'rise')).toBe(true)
     expect(cues).toContainEqual({ at: 140, sound: 'impact' })
   })
 

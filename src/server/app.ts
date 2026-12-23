@@ -6,7 +6,7 @@ import type { CaptionWriter } from './caption-writer.ts'
 import { fail, ok } from './envelope.ts'
 import { HttpError } from './errors.ts'
 import { createHouseEditor, isHandEdited, presetContextOf, type HouseEditor } from './house-edit.ts'
-import { type LibraryFeature, libraryRouter, syncApproval } from './library-routes.ts'
+import { type LibraryFeature, libraryRouter, syncApproval, syncCaption } from './library-routes.ts'
 import type { JobManager } from './jobs.ts'
 import type { PreviewRequest, RenderRequest } from './render.ts'
 import { getRun, listRuns, mediaPath, readAnalysis, updateClipEdit } from './runs.ts'
@@ -152,7 +152,7 @@ const renderKey = (runId: string, rank: number): string => `${runId}#${rank}`
 interface HouseWiring {
   readonly root: string
   readonly rendering: Set<string>
-  readonly refreshOutbox: (runId: string, rank: number) => Promise<void>
+  readonly refreshOutbox: (runId: string, rank: number) => Promise<string | null>
 }
 
 /** The queue that edits approved clips, sharing the render lock with the editor's own renders. */
@@ -179,7 +179,9 @@ function houseEditorOf(deps: AppDeps, wiring: HouseWiring): HouseEditor | null {
     unlock: (key) => {
       rendering.delete(key)
     },
-    done: wiring.refreshOutbox,
+    done: async (runId, rank) => {
+      await wiring.refreshOutbox(runId, rank)
+    },
     logError: deps.logError ?? (() => {}),
   })
 }
@@ -189,12 +191,16 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
   /** Clips with a render in flight: a second one would redo minutes of work and race on the output file. */
   const rendering = new Set<string>()
 
-  /** Keeps `da-pubblicare` in step with the clip; a failed export is logged, never fails the edit itself. */
-  const refreshOutbox = async (runId: string, rank: number): Promise<void> => {
+  /**
+   * Keeps `da-pubblicare` in step with the clip and answers the caption it exported (null when nothing
+   * was exported). A failed export is logged, never fails the edit itself.
+   */
+  const refreshOutbox = async (runId: string, rank: number): Promise<string | null> => {
     try {
-      await deps.library?.outbox?.sync({ runId, rank })
+      return (await deps.library?.outbox?.sync({ runId, rank }))?.caption ?? null
     } catch (error: unknown) {
       deps.logError?.(error)
+      return null
     }
   }
   let previewsRunning = 0
@@ -246,7 +252,10 @@ function apiRouter(deps: AppDeps, root: string): express.Router {
     const decision = status && { status, reasons: reasons ?? [] }
     const clip = await updateClipEdit(root, req.params.id, rank, { ...decision, ...(caption !== undefined && { caption }) })
     if (status && deps.library) await syncApproval(deps.library, { runId: req.params.id, rank }, status)
-    if (status || caption !== undefined) await refreshOutbox(req.params.id, rank)
+    const exported = status || caption !== undefined ? await refreshOutbox(req.params.id, rank) : null
+    if (caption !== undefined && exported !== null && deps.library) {
+      await syncCaption(deps.library, { runId: req.params.id, rank }, exported)
+    }
     if (status === 'approved') house?.enqueue(req.params.id, rank)
     else if (status) house?.cancel(req.params.id, rank)
     // The live state comes back with the decision, so the page starts following the house edit at once.

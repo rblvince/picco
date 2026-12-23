@@ -10,8 +10,11 @@ export type { Region, Span }
 
 export type Seconds = number
 
-/** Local CC0 sound effects (spec M6), synthesized into assets/sfx/<id>.wav. */
-export const SOUNDS = ['whoosh', 'impact'] as const
+/**
+ * Local CC0 8-bit sound effects (spec 2026-12-09 suono-8bit), synthesized into assets/sfx/<id>.wav:
+ * four cut variants (whoosh, zip, blip, sweep), the cold open's rise and the emphasis impact.
+ */
+export const SOUNDS = ['whoosh', 'impact', 'zip', 'blip', 'sweep', 'rise'] as const
 export type Sound = (typeof SOUNDS)[number]
 
 /** A sound effect played at a VOD moment of the edit. */
